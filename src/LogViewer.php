@@ -104,6 +104,13 @@ class LogViewer extends Extension
     }
 
     /**
+     * Maximum bytes read per fetch/tail call to prevent memory exhaustion.
+     *
+     * @var int
+     */
+    protected const MAX_READ_BYTES = 2097152;
+
+    /**
      * Get file path by giving log file name.
      *
      * @throws \Exception
@@ -113,13 +120,29 @@ class LogViewer extends Extension
     public function getFilePath()
     {
         if (!$this->filePath) {
-            $path = sprintf(storage_path('logs/%s'), $this->file);
-
-            if (!file_exists($path)) {
-                throw new \Exception('log not exists!');
+            $logsDir = realpath(storage_path('logs'));
+            if ($logsDir === false) {
+                throw new \Exception('Logs directory does not exist.');
             }
 
-            $this->filePath = $path;
+            $file = str_replace("\0", '', (string) $this->file);
+            if ($file === '' || strpos($file, '..') !== false || strpos($file, '/') !== false || strpos($file, '\\') !== false) {
+                throw new \Exception('Invalid log file name.');
+            }
+
+            $baseName = basename($file);
+            if (strtolower(pathinfo($baseName, PATHINFO_EXTENSION)) !== 'log') {
+                throw new \Exception('Invalid log file extension.');
+            }
+
+            $candidate = $logsDir . DIRECTORY_SEPARATOR . $baseName;
+            $realPath = realpath($candidate);
+            if ($realPath === false || strpos($realPath, $logsDir . DIRECTORY_SEPARATOR) !== 0 || !is_file($realPath)) {
+                throw new \Exception('Log file does not exist.');
+            }
+
+            $this->file = $baseName;
+            $this->filePath = $realPath;
         }
 
         return $this->filePath;
@@ -232,20 +255,30 @@ class LogViewer extends Extension
         fseek($f, -1, SEEK_CUR);
 
         // Start reading
+        $bytesRead = 0;
         if ($seek > 0) {
             $output = '';
 
             $this->pageOffset['start'] = ftell($f);
 
-            while (!feof($f) && $lines >= 0) {
-                $output = $output.($chunk = fread($f, $buffer));
+            while (!feof($f) && $lines >= 0 && $bytesRead < self::MAX_READ_BYTES) {
+                $chunk = fread($f, $buffer);
+                if ($chunk === false || $chunk === '') {
+                    break;
+                }
+                $bytesRead += strlen($chunk);
+                $output .= $chunk;
                 $lines -= substr_count($chunk, "\n[20");
             }
 
             $this->pageOffset['end'] = ftell($f);
 
             while ($lines++ < 0) {
-                $strpos = strrpos($output, "\n[20") + 1;
+                $pos = strrpos($output, "\n[20");
+                if ($pos === false) {
+                    break;
+                }
+                $strpos = $pos + 1;
                 $_      = mb_strlen($output, '8bit') - $strpos;
                 $output = substr($output, 0, $strpos);
                 $this->pageOffset['end'] -= $_;
@@ -255,10 +288,15 @@ class LogViewer extends Extension
 
             $this->pageOffset['end'] = ftell($f);
 
-            while (ftell($f) > 0 && $lines >= 0) {
+            while (ftell($f) > 0 && $lines >= 0 && $bytesRead < self::MAX_READ_BYTES) {
                 $offset = min(ftell($f), $buffer);
                 fseek($f, -$offset, SEEK_CUR);
-                $output = ($chunk = fread($f, $offset)).$output;
+                $chunk = fread($f, $offset);
+                if ($chunk === false || $chunk === '') {
+                    break;
+                }
+                $bytesRead += strlen($chunk);
+                $output = $chunk.$output;
                 fseek($f, -mb_strlen($chunk, '8bit'), SEEK_CUR);
                 $lines -= substr_count($chunk, "\n[20");
             }
@@ -266,7 +304,11 @@ class LogViewer extends Extension
             $this->pageOffset['start'] = ftell($f);
 
             while ($lines++ < 0) {
-                $strpos = strpos($output, "\n[20") + 1;
+                $pos = strpos($output, "\n[20");
+                if ($pos === false) {
+                    break;
+                }
+                $strpos = $pos + 1;
                 $output = substr($output, $strpos);
                 $this->pageOffset['start'] += $strpos;
             }
@@ -297,9 +339,15 @@ class LogViewer extends Extension
         }
 
         $output = '';
+        $bytesRead = 0;
 
-        while (!feof($f)) {
-            $output .= fread($f, 4096);
+        while (!feof($f) && $bytesRead < self::MAX_READ_BYTES) {
+            $chunk = fread($f, 4096);
+            if ($chunk === false || $chunk === '') {
+                break;
+            }
+            $bytesRead += strlen($chunk);
+            $output .= $chunk;
         }
 
         $pos = ftell($f);
@@ -324,33 +372,41 @@ class LogViewer extends Extension
      */
     protected function renderTableRow($log)
     {
-        $color = self::$levelColors[$log['level']] ?? 'black';
+        $level = (string) ($log['level'] ?? '');
+        $env = (string) ($log['env'] ?? '');
+        $time = (string) ($log['time'] ?? '');
+        $info = (string) ($log['info'] ?? '');
+        $traceText = (string) ($log['trace'] ?? '');
+
+        $color = self::$levelColors[$level] ?? 'secondary';
 
         $index = uniqid();
 
         $button = '';
-
-        if (!empty($log['trace'])) {
-            $button = "<a class=\"btn btn-primary btn-xs\" data-toggle=\"collapse\" data-target=\".trace-{$index}\"><i class=\"fa fa-info\"></i>&nbsp;&nbsp;Exception</a>";
-        }
-
         $trace = '';
 
-        if (!empty($log['trace'])) {
-            $trace = "<tr class=\"collapse trace-{$index}\">
-    <td colspan=\"5\"><div style=\"white-space: pre-wrap;background: #333;color: #fff; padding: 10px;\">{$log['trace']}</div></td>
+        if ($traceText !== '') {
+            $escapedTrace = e($traceText);
+            $button = "<a class=\"btn btn-primary btn-sm\" data-bs-toggle=\"collapse\" data-bs-target=\"#trace-{$index}\"><i class=\"icon-info\"></i>&nbsp;&nbsp;Exception</a>";
+            $trace = "<tr>
+    <td colspan=\"5\" class=\"p-0 border-0\"><div class=\"collapse\" id=\"trace-{$index}\" style=\"white-space: pre-wrap;background: #333;color: #fff; padding: 10px;\">{$escapedTrace}</div></td>
 </tr>";
         }
 
+        $escapedLevel = e($level);
+        $escapedEnv = e($env);
+        $escapedTime = e($time);
+        $escapedInfo = e($info);
+
         return <<<TPL
 <tr style="background-color: rgb(255, 255, 213);">
-    <td><span class="label bg-{$color}">{$log['level']}</span></td>
-    <td><strong>{$log['env']}</strong></td>
-    <td  style="width:150px;">{$log['time']}</td>
-    <td><code>{$log['info']}</code></td>
-    <td>$button</td>
+    <td><span class="badge bg-{$color}">{$escapedLevel}</span></td>
+    <td><strong>{$escapedEnv}</strong></td>
+    <td style="width:150px;">{$escapedTime}</td>
+    <td><code style="word-break: break-all;">{$escapedInfo}</code></td>
+    <td>{$button}</td>
 </tr>
-$trace
+{$trace}
 TPL;
     }
 
@@ -403,6 +459,10 @@ TPL;
     {
         if ($text === '') {
             return '';
+        }
+
+        if (class_exists(\LaveroAdmin\Admin\Support\SensitiveDataRedactor::class)) {
+            $text = \LaveroAdmin\Admin\Support\SensitiveDataRedactor::redactString($text);
         }
 
         $patterns = [

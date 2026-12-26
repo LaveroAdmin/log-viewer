@@ -95,10 +95,10 @@
             </div>
             <div class="card-body no-padding">
                 <ul class="nav nav-pills nav-stacked">
-                    <li class="margin: 10px;">
+                    <li style="margin: 10px;">
                         <a>{{ trans('lavero-admin-logs::log-viewer.size') }}: {{ $size }}</a>
                     </li>
-                    <li class="margin: 10px;">
+                    <li style="margin: 10px;">
                         <a>{{ trans('lavero-admin-logs::log-viewer.updated') }}: {{ date('Y-m-d H:i:s', filectime($filePath)) }}</a>
                     </li>
                 </ul>
@@ -122,58 +122,85 @@
 
         function fetch() {
             var url = '{{ $tailPath }}';
-            var data = {offset : pos}
-            admin.ajax.get(url,data,function(response){
-                var logs = response.data.logs;
-                for (var i in logs) {
-                    $('table > tbody > tr:first').before(logs[i]);
+            var data = { offset: pos };
+            admin.ajax.get(url, data, function (response) {
+                var payload = (response && response.data) ? response.data : {};
+                var logs = Array.isArray(payload.logs) ? payload.logs : [];
+                var tbody = document.querySelector('.table tbody');
+                if (tbody) {
+                    for (var i = 0; i < logs.length; i++) {
+                        tbody.insertAdjacentHTML('afterbegin', logs[i]);
+                    }
                 }
-                changePos(data.pos);
+                if (typeof payload.pos !== 'undefined') {
+                    changePos(payload.pos);
+                }
             });
         }
 
-        document.querySelector('.log-live').addEventListener("click",function(event) {
-
-            if (typeof(window.logViewerState) == 'undefined' || window.logViewerState == 'pause'){
-                document.querySelector("#live-indicator").classList.add("icon-pause")
-                document.querySelector("#live-indicator").classList.remove("icon-play");
-
-                window.logViewerState = "play";
-                setTimeout(function(){
-                    document.addEventListener("click",clickDisableLive);
-                },10);
-            }else{
-                document.querySelector("#live-indicator").classList.remove("icon-pause")
-                document.querySelector("#live-indicator").classList.add("icon-play");
-                window.logViewerState = "pause";
-                disableLive();
-            }
-
-            window.refreshTimeout = setTimeout(function() {
-                admin.ajax.reload();
-            }, 5000);
-        });
-
         function clickDisableLive(event) {
-
-            if (event.target.getAttribute("id") != "live-indicator"){
+            if (!event.target || event.target.getAttribute('id') !== 'live-indicator') {
                 disableLive();
             }
         }
 
-        function disableLive(){
-            window.logViewerState = "pause";
-            document.removeEventListener("click",clickDisableLive);
-            document.querySelector("#live-indicator").classList.add("icon-play")
-            document.querySelector("#live-indicator").classList.remove("icon-pause");
-            clearTimeout(window.refreshTimeout );
+        function disableLive() {
+            window.logViewerState = 'pause';
+            document.removeEventListener('click', window._logViewerDisableLive || clickDisableLive);
+            var indicator = document.querySelector('#live-indicator');
+            if (indicator) {
+                indicator.classList.add('icon-play');
+                indicator.classList.remove('icon-pause');
+            }
+            if (window.refreshTimeout) {
+                clearTimeout(window.refreshTimeout);
+            }
         }
 
-        if(window.logViewerState == "play"){
-            document.querySelector("#live-indicator").classList.remove("icon-play")
-            document.querySelector("#live-indicator").classList.add("icon-pause");
+        window._logViewerDisableLive = clickDisableLive;
 
-            window.refreshTimeout = setTimeout(function() {
+        var liveBtn = document.querySelector('.log-live');
+        if (liveBtn && !liveBtn.dataset.lvInitialized) {
+            liveBtn.dataset.lvInitialized = '1';
+            liveBtn.addEventListener('click', function () {
+                var indicator = document.querySelector('#live-indicator');
+                if (typeof window.logViewerState === 'undefined' || window.logViewerState === 'pause') {
+                    if (indicator) {
+                        indicator.classList.add('icon-pause');
+                        indicator.classList.remove('icon-play');
+                    }
+
+                    window.logViewerState = 'play';
+                    setTimeout(function () {
+                        document.removeEventListener('click', clickDisableLive);
+                        document.addEventListener('click', clickDisableLive);
+                    }, 10);
+                } else {
+                    window.logViewerState = 'pause';
+                    disableLive();
+                    return;
+                }
+
+                if (window.refreshTimeout) {
+                    clearTimeout(window.refreshTimeout);
+                }
+                window.refreshTimeout = setTimeout(function () {
+                    admin.ajax.reload();
+                }, 5000);
+            });
+        }
+
+        if (window.logViewerState === 'play') {
+            var indicator = document.querySelector('#live-indicator');
+            if (indicator) {
+                indicator.classList.remove('icon-play');
+                indicator.classList.add('icon-pause');
+            }
+
+            if (window.refreshTimeout) {
+                clearTimeout(window.refreshTimeout);
+            }
+            window.refreshTimeout = setTimeout(function () {
                 admin.ajax.reload();
             }, 5000);
         }
