@@ -1,7 +1,7 @@
 <div class="row">
     <div class="col-md-10">
         <div class="card card-primary">
-            <div class="card-header with-border d-flex flex-wrap align-items-center gap-2">
+            <div class="card-header d-flex flex-wrap align-items-center gap-2">
                 <button type="button" class="btn btn-primary btn-sm log-refresh"><i class="icon-refresh"></i> {{ trans('admin.refresh') }}</button>
                 <button type="button" class="btn btn-outline-secondary btn-sm log-live"><i id="live-indicator" class="icon-play"></i> </button>
                 <select id="log-level-filter" class="form-select form-select-sm" style="width: auto;">
@@ -32,9 +32,9 @@
                 </div>
             </div>
 
-            <div class="card-body no-padding">
+            <div class="card-body p-0">
                 <div class="table-responsive">
-                    <table class="table table-hover">
+                    <table class="table table-hover align-middle mb-0">
                         <thead>
                             <tr>
                                 <th>{{ trans('lavero-admin-logs::log-viewer.level') }}</th>
@@ -51,10 +51,10 @@
                                 <td><span class="badge bg-{{\LaveroAdmin\Admin\LogViewer\LogViewer::$levelColors[$log['level']]}}">{{ $log['level'] }}</span></td>
                                 <td><strong>{{ $log['env'] }}</strong></td>
                                 <td style="width:150px;">{{ $log['time'] }}</td>
-                                <td><code style="word-break: break-all;">{{ $log['info'] }}</code></td>
-                                <td>
+                                <td><code class="la-code" style="word-break: break-all;">{{ $log['info'] }}</code></td>
+                                <td class="text-end pe-3">
                                     @if(!empty($log['trace']))
-                                    <a class="btn btn-primary btn-xs" style="position:absolute;right:20px;" data-bs-toggle="collapse" data-bs-target="#trace-{{$index}}"><i class="icon-info"></i>&nbsp;{{ trans('lavero-admin-logs::log-viewer.exception') }}&nbsp;</a>
+                                    <button type="button" class="btn btn-xs btn-outline-primary text-nowrap" data-bs-toggle="collapse" data-bs-target="#trace-{{$index}}"><i class="icon-info me-1"></i>{{ trans('lavero-admin-logs::log-viewer.exception') }}</button>
                                     @endif
                                 </td>
                             </tr>
@@ -75,10 +75,10 @@
     <div class="col-md-2">
 
         <div class="card card-solid">
-            <div class="card-header with-border">
+            <div class="card-header">
                 <h3 class="card-title">{{ trans('lavero-admin-logs::log-viewer.files') }}</h3>
             </div>
-            <div class="card-body no-padding">
+            <div class="card-body p-0">
                 <ul class="nav nav-pills flex-column">
                     @foreach($logFiles as $logFile)
                         <li @if($logFile == $fileName)class="active"@endif>
@@ -90,10 +90,10 @@
         </div>
 
         <div class="card card-solid mt-4">
-            <div class="card-header with-border">
+            <div class="card-header">
                 <h3 class="card-title">{{ trans('admin.info') ?? 'Info' }}</h3>
             </div>
-            <div class="card-body no-padding">
+            <div class="card-body p-0">
                 <ul class="nav nav-pills nav-stacked">
                     <li style="margin: 10px;">
                         <a>{{ trans('lavero-admin-logs::log-viewer.size') }}: {{ $size }}</a>

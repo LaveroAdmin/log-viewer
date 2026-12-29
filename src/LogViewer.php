@@ -387,9 +387,9 @@ class LogViewer extends Extension
 
         if ($traceText !== '') {
             $escapedTrace = e($traceText);
-            $button = "<a class=\"btn btn-primary btn-sm\" data-bs-toggle=\"collapse\" data-bs-target=\"#trace-{$index}\"><i class=\"icon-info\"></i>&nbsp;&nbsp;Exception</a>";
+            $button = "<button type=\"button\" class=\"btn btn-outline-primary btn-xs text-nowrap\" data-bs-toggle=\"collapse\" data-bs-target=\"#trace-{$index}\"><i class=\"icon-info me-1\"></i>Exception</button>";
             $trace = "<tr>
-    <td colspan=\"5\" class=\"p-0 border-0\"><div class=\"collapse\" id=\"trace-{$index}\" style=\"white-space: pre-wrap;background: #333;color: #fff; padding: 10px;\">{$escapedTrace}</div></td>
+    <td colspan=\"5\" class=\"p-0 border-0\"><div class=\"collapse la-console rounded-0 border-start-0 border-end-0\" id=\"trace-{$index}\">{$escapedTrace}</div></td>
 </tr>";
         }
 
@@ -399,12 +399,12 @@ class LogViewer extends Extension
         $escapedInfo = e($info);
 
         return <<<TPL
-<tr style="background-color: rgb(255, 255, 213);">
+<tr class="la-row-highlight">
     <td><span class="badge bg-{$color}">{$escapedLevel}</span></td>
     <td><strong>{$escapedEnv}</strong></td>
     <td style="width:150px;">{$escapedTime}</td>
-    <td><code style="word-break: break-all;">{$escapedInfo}</code></td>
-    <td>{$button}</td>
+    <td><code class="la-code" style="word-break: break-all;">{$escapedInfo}</code></td>
+    <td class="text-end pe-3">{$button}</td>
 </tr>
 {$trace}
 TPL;
