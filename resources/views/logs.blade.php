@@ -3,7 +3,7 @@
         <div class="card card-primary">
             <div class="card-header with-border d-flex flex-wrap align-items-center gap-2">
                 <button type="button" class="btn btn-primary btn-sm log-refresh"><i class="icon-refresh"></i> {{ trans('admin.refresh') }}</button>
-                <button type="button" class="btn btn-light btn-sm log-live"><i id="live-indicator" class="icon-play"></i> </button>
+                <button type="button" class="btn btn-outline-secondary btn-sm log-live"><i id="live-indicator" class="icon-play"></i> </button>
                 <select id="log-level-filter" class="form-select form-select-sm" style="width: auto;">
                     <option value="">ALL LEVELS</option>
                     @foreach(array_keys(\LaveroAdmin\Admin\LogViewer\LogViewer::$levelColors) as $lvl)
@@ -23,10 +23,10 @@
                 <div class="ms-auto">
                     <div class="btn-group">
                         @if ($prevUrl)
-                        <a href="{{ $prevUrl }}" class="btn btn-light btn-sm"><i class="icon-chevron-left"></i></a>
+                        <a href="{{ $prevUrl }}" class="btn btn-outline-secondary btn-sm"><i class="icon-chevron-left"></i></a>
                         @endif
                         @if ($nextUrl)
-                        <a href="{{ $nextUrl }}" class="btn btn-light btn-sm"><i class="icon-chevron-right"></i></a>
+                        <a href="{{ $nextUrl }}" class="btn btn-outline-secondary btn-sm"><i class="icon-chevron-right"></i></a>
                         @endif
                     </div>
                 </div>
@@ -60,7 +60,7 @@
                             </tr>
                             @if (!empty($log['trace']))
                             <tr>
-                                <td colspan="5" class="p-0 border-0"><div class="collapse" id="trace-{{$index}}" style="white-space: pre-wrap;background: #333;color: #fff; padding: 10px;">{{ $log['trace'] }}</div></td>
+                                <td colspan="5" class="p-0 border-0"><div class="collapse la-console rounded-0 border-start-0 border-end-0" id="trace-{{$index}}">{{ $log['trace'] }}</div></td>
                             </tr>
                             @endif
                         @endforeach
