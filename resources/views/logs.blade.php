@@ -1,233 +1,725 @@
-<div class="row">
-    <div class="col-md-10">
-        <div class="card card-primary">
-            <div class="card-header d-flex flex-wrap align-items-center gap-2">
-                <button type="button" class="btn btn-primary btn-sm log-refresh"><i class="icon-refresh"></i> {{ trans('admin.refresh') }}</button>
-                <button type="button" class="btn btn-outline-secondary btn-sm log-live"><i id="live-indicator" class="icon-play"></i> </button>
-                <select id="log-level-filter" class="form-select form-select-sm" style="width: auto;">
-                    <option value="">ALL LEVELS</option>
-                    @foreach(array_keys(\LaveroAdmin\Admin\LogViewer\LogViewer::$levelColors) as $lvl)
-                        <option value="{{ $lvl }}">{{ $lvl }}</option>
-                    @endforeach
-                </select>
-                <input type="text" id="log-search-input" class="form-control form-control-sm" style="width: 190px;" placeholder="Filter logs...">
-                @if($fileName)
-                    <a href="{{ route('log-viewer-download', ['file' => str_replace($bypass_protected_urls_find, $bypass_protected_urls_replace, $fileName)]) }}" class="btn btn-outline-secondary btn-sm no-ajax" title="Download">
-                        <i class="icon-download"></i>
-                    </a>
-                    <form action="{{ route('log-viewer-clear', ['file' => str_replace($bypass_protected_urls_find, $bypass_protected_urls_replace, $fileName)]) }}" method="POST" class="d-inline" onsubmit="return confirm('Clear this log file?');">
-                        @csrf
-                        <button type="submit" class="btn btn-outline-danger btn-sm" title="Clear log"><i class="icon-trash"></i></button>
-                    </form>
-                @endif
-                <div class="ms-auto">
-                    <div class="btn-group">
-                        @if ($prevUrl)
-                        <a href="{{ $prevUrl }}" class="btn btn-outline-secondary btn-sm"><i class="icon-chevron-left"></i></a>
+<style>
+    .lv-root .lv-message {
+        display: inline-block;
+        max-width: 100%;
+        white-space: pre-wrap;
+        word-break: break-word;
+    }
+
+    .lv-root .lv-trace-box {
+        border-radius: 0;
+        border-left: 0;
+        border-right: 0;
+        border-bottom: 1px solid var(--la-console-border, var(--border-color));
+    }
+
+    .lv-root .lv-trace-content {
+        white-space: pre-wrap;
+        word-break: break-word;
+    }
+
+    .lv-root .lv-frame-vendor {
+        opacity: 0.55;
+    }
+
+    .lv-root .lv-frame-app {
+        color: #bef264;
+    }
+
+    .lv-root .lv-frame-meta {
+        color: #93c5fd;
+        font-weight: 600;
+    }
+
+    .lv-root .lv-file-list {
+        max-height: 460px;
+        overflow-y: auto;
+    }
+
+    .lv-root .lv-file-item {
+        display: flex;
+        flex-direction: column;
+        gap: 2px;
+        padding: 10px 14px;
+        border-bottom: 1px solid var(--la-border, var(--border-color));
+        color: var(--la-text, var(--text-color));
+        text-decoration: none;
+        transition: background-color 0.14s ease, border-color 0.14s ease;
+    }
+
+    .lv-root .lv-file-item:last-child {
+        border-bottom: 0;
+    }
+
+    .lv-root .lv-file-item:hover {
+        background: var(--la-surface-subtle, rgba(0, 0, 0, 0.03));
+        color: var(--la-text-strong, var(--text-color));
+    }
+
+    .lv-root .lv-file-item.is-active {
+        background: var(--la-surface-subtle, rgba(190, 242, 100, 0.12));
+        border-left: 3px solid var(--la-primary-active, #bef264);
+        padding-left: 11px;
+        color: var(--la-text-strong, var(--text-color));
+    }
+
+    .lv-root .lv-file-name {
+        font-size: 0.85rem;
+        font-weight: 600;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+    }
+
+    .lv-root .lv-file-meta {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        font-size: 0.74rem;
+        color: var(--la-text-muted, var(--text-muted));
+    }
+
+    .lv-root .lv-live-dot {
+        display: inline-block;
+        width: 7px;
+        height: 7px;
+        border-radius: 50%;
+        background: var(--la-text-subtle, #94a3b8);
+        flex-shrink: 0;
+    }
+
+    .lv-root .log-live.is-playing {
+        border-color: var(--la-success-soft-border, #10b981);
+        color: var(--la-success-soft-text, #10b981);
+    }
+
+    .lv-root .log-live.is-playing .lv-live-dot {
+        background: #10b981;
+        animation: lv-pulse 1.4s ease-in-out infinite;
+    }
+
+    .lv-root .lv-level-pill {
+        cursor: pointer;
+        text-decoration: none;
+    }
+
+    .lv-root .lv-copy-btn.is-copied {
+        color: var(--la-success-soft-text, #10b981);
+        border-color: var(--la-success-soft-border, #10b981);
+    }
+
+    .lv-root .lv-info-row {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 10px;
+        padding: 9px 14px;
+        border-bottom: 1px solid var(--la-border, var(--border-color));
+        font-size: 0.84rem;
+    }
+
+    .lv-root .lv-info-row:last-child {
+        border-bottom: 0;
+    }
+
+    .lv-root .lv-info-label {
+        color: var(--la-text-muted, var(--text-muted));
+        flex-shrink: 0;
+    }
+
+    .lv-root .lv-info-val {
+        color: var(--la-text-strong, var(--text-color));
+        font-weight: 500;
+        text-align: right;
+        word-break: break-all;
+    }
+
+    @keyframes lv-pulse {
+        0%, 100% { opacity: 1; }
+        50% { opacity: 0.3; }
+    }
+
+    @media (max-width: 767.98px) {
+        .lv-root .lv-search-input {
+            width: 100% !important;
+        }
+
+        .lv-root .lv-toolbar-actions {
+            width: 100%;
+            justify-content: flex-start;
+        }
+
+        .lv-root .lv-file-list {
+            max-height: 240px;
+        }
+    }
+</style>
+
+<div class="lv-root" id="lv-root"
+     data-tail-url="{{ $tailPath }}"
+     data-end-offset="{{ (int) $end }}"
+     data-filter-level="{{ $filterLevel }}"
+     data-filter-query="{{ $searchQuery }}"
+     data-label-copied="{{ trans('lavero-admin-logs::log-viewer.copied') }}"
+     data-label-copy="{{ trans('lavero-admin-logs::log-viewer.copy') }}"
+     data-label-live-on="{{ trans('lavero-admin-logs::log-viewer.live_on') }}"
+     data-label-live-off="{{ trans('lavero-admin-logs::log-viewer.live_off') }}">
+
+    @if(!$hasFile && empty($logFilesMeta))
+        <div class="card">
+            <div class="card-body">
+                <div class="la-empty">
+                    <div class="la-empty__icon"><i class="icon-exclamation-triangle"></i></div>
+                    <div class="la-empty__title">{{ trans('lavero-admin-logs::log-viewer.empty_files') }}</div>
+                    <div class="la-empty__desc">{{ trans('lavero-admin-logs::log-viewer.empty_files_desc') }}</div>
+                </div>
+            </div>
+        </div>
+    @else
+        <div class="row g-3">
+            <div class="col-xl-9 col-lg-8">
+                <div class="la-toolbar">
+                    <form method="GET" action="{{ route('log-viewer-file', ['file' => $fileParam]) }}" class="la-toolbar-group" id="lv-filter-form">
+                        <select name="level" id="log-level-filter" class="form-select form-select-sm" style="width: auto;">
+                            <option value="">{{ trans('lavero-admin-logs::log-viewer.all_levels') }}</option>
+                            @foreach(array_keys(\LaveroAdmin\Admin\LogViewer\LogViewer::$levelColors) as $lvl)
+                                <option value="{{ $lvl }}" @selected($filterLevel === $lvl)>{{ $lvl }}</option>
+                            @endforeach
+                        </select>
+
+                        <input type="text"
+                               name="q"
+                               id="log-search-input"
+                               value="{{ $searchQuery }}"
+                               class="form-control form-control-sm lv-search-input"
+                               style="width: 220px;"
+                               placeholder="{{ trans('lavero-admin-logs::log-viewer.filter_logs') }}">
+
+                        <select name="per_page" id="log-per-page" class="form-select form-select-sm la-tabular" style="width: auto;" title="{{ trans('lavero-admin-logs::log-viewer.per_page') }}">
+                            @foreach($pageSizes as $sizeOption)
+                                <option value="{{ $sizeOption }}" @selected($perPage === $sizeOption)>{{ $sizeOption }}</option>
+                            @endforeach
+                        </select>
+
+                        <button type="submit" class="btn btn-primary btn-sm">
+                            <i class="icon-search me-1"></i>{{ trans('lavero-admin-logs::log-viewer.apply') }}
+                        </button>
+
+                        @if($isSearch)
+                            <a href="{{ route('log-viewer-file', ['file' => $fileParam, 'per_page' => $perPage]) }}" class="btn btn-outline-secondary btn-sm">
+                                {{ trans('lavero-admin-logs::log-viewer.reset') }}
+                            </a>
                         @endif
-                        @if ($nextUrl)
-                        <a href="{{ $nextUrl }}" class="btn btn-outline-secondary btn-sm"><i class="icon-chevron-right"></i></a>
+                    </form>
+
+                    <div class="la-toolbar-group lv-toolbar-actions">
+                        <button type="button" class="btn btn-outline-secondary btn-sm log-refresh" title="{{ trans('lavero-admin-logs::log-viewer.refresh') }}">
+                            <i class="icon-refresh"></i>
+                        </button>
+
+                        @if($hasFile)
+                            <button type="button"
+                                    class="btn btn-outline-secondary btn-sm log-live d-inline-flex align-items-center gap-2"
+                                    title="{{ trans('lavero-admin-logs::log-viewer.live_off') }}">
+                                <span class="lv-live-dot" id="live-dot"></span>
+                                <span>{{ trans('lavero-admin-logs::log-viewer.live') }}</span>
+                            </button>
+
+                            <a href="{{ route('log-viewer-download', ['file' => $fileParam]) }}"
+                               class="btn btn-outline-secondary btn-sm no-ajax"
+                               title="{{ trans('lavero-admin-logs::log-viewer.download') }}">
+                                <i class="icon-download"></i>
+                            </a>
+
+                            <form action="{{ route('log-viewer-clear', ['file' => $fileParam]) }}"
+                                  method="POST"
+                                  class="d-inline"
+                                  data-lv-confirm="{{ trans('lavero-admin-logs::log-viewer.clear_confirm') }}">
+                                @csrf
+                                <button type="submit"
+                                        class="btn btn-outline-warning btn-sm"
+                                        title="{{ trans('lavero-admin-logs::log-viewer.clear') }}">
+                                    <i class="icon-eraser"></i>
+                                </button>
+                            </form>
+
+                            <form action="{{ route('log-viewer-delete', ['file' => $fileParam]) }}"
+                                  method="POST"
+                                  class="d-inline"
+                                  data-lv-confirm="{{ trans('lavero-admin-logs::log-viewer.delete_confirm') }}">
+                                @csrf
+                                <button type="submit"
+                                        class="btn btn-outline-danger btn-sm"
+                                        title="{{ trans('lavero-admin-logs::log-viewer.delete') }}">
+                                    <i class="icon-trash"></i>
+                                </button>
+                            </form>
                         @endif
                     </div>
                 </div>
-            </div>
 
-            <div class="card-body p-0">
-                <div class="table-responsive">
-                    <table class="table table-hover align-middle mb-0">
-                        <thead>
-                            <tr>
-                                <th>{{ trans('lavero-admin-logs::log-viewer.level') }}</th>
-                                <th>{{ trans('lavero-admin-logs::log-viewer.env') }}</th>
-                                <th>{{ trans('lavero-admin-logs::log-viewer.time') }}</th>
-                                <th>{{ trans('lavero-admin-logs::log-viewer.message') }}</th>
-                                <th></th>
-                            </tr>
-                        </thead>
-                        <tbody>
-
-                        @foreach($logs as $index => $log)
-                            <tr>
-                                <td><span class="badge bg-{{\LaveroAdmin\Admin\LogViewer\LogViewer::$levelColors[$log['level']]}}">{{ $log['level'] }}</span></td>
-                                <td><strong>{{ $log['env'] }}</strong></td>
-                                <td style="width:150px;">{{ $log['time'] }}</td>
-                                <td><code class="la-code" style="word-break: break-all;">{{ $log['info'] }}</code></td>
-                                <td class="text-end pe-3">
-                                    @if(!empty($log['trace']))
-                                    <button type="button" class="btn btn-xs btn-outline-primary text-nowrap" data-bs-toggle="collapse" data-bs-target="#trace-{{$index}}"><i class="icon-info me-1"></i>{{ trans('lavero-admin-logs::log-viewer.exception') }}</button>
-                                    @endif
-                                </td>
-                            </tr>
-                            @if (!empty($log['trace']))
-                            <tr>
-                                <td colspan="5" class="p-0 border-0"><div class="collapse la-console rounded-0 border-start-0 border-end-0" id="trace-{{$index}}">{{ $log['trace'] }}</div></td>
-                            </tr>
-                            @endif
+                @if(!empty($levelCounts))
+                    <div class="d-flex flex-wrap align-items-center gap-2 mb-3">
+                        @foreach($levelCounts as $lvl => $cnt)
+                            @php
+                                $badgeColor = \LaveroAdmin\Admin\LogViewer\LogViewer::$levelColors[$lvl] ?? 'secondary';
+                                $isCurrentLevel = ($filterLevel === $lvl);
+                                $levelUrl = $isCurrentLevel
+                                    ? route('log-viewer-file', array_filter(['file' => $fileParam, 'q' => $searchQuery, 'per_page' => $perPage]))
+                                    : route('log-viewer-file', array_filter(['file' => $fileParam, 'level' => $lvl, 'q' => $searchQuery, 'per_page' => $perPage]));
+                            @endphp
+                            <a href="{{ $levelUrl }}" class="lv-level-pill la-badge la-badge--{{ $badgeColor }} la-tabular {{ $isCurrentLevel ? 'fw-bold' : '' }}">
+                                <span class="la-dot la-dot--{{ $badgeColor }}"></span>
+                                <span>{{ $lvl }}</span>
+                                <span class="opacity-75">{{ $cnt }}</span>
+                            </a>
                         @endforeach
+                    </div>
+                @endif
 
-                        </tbody>
-                    </table>
+                @if($searchTruncated)
+                    <div class="alert alert-warning py-2 px-3 mb-3 small">
+                        <i class="icon-info-circle me-1"></i>{{ trans('lavero-admin-logs::log-viewer.search_truncated') }}
+                    </div>
+                @endif
+
+                <div class="card">
+                    <div class="card-body p-0">
+                        <div class="table-responsive">
+                            <table class="table table-hover align-middle mb-0" id="lv-table">
+                                <thead>
+                                    <tr>
+                                        <th class="ps-3" style="width: 115px;">{{ trans('lavero-admin-logs::log-viewer.level') }}</th>
+                                        <th style="width: 110px;">{{ trans('lavero-admin-logs::log-viewer.env') }}</th>
+                                        <th style="width: 165px;">{{ trans('lavero-admin-logs::log-viewer.time') }}</th>
+                                        <th>{{ trans('lavero-admin-logs::log-viewer.message') }}</th>
+                                        <th class="text-end pe-3" style="width: 140px;">{{ trans('lavero-admin-logs::log-viewer.operations') }}</th>
+                                    </tr>
+                                </thead>
+                                <tbody id="lv-tbody">
+                                    @forelse($logs as $index => $log)
+                                        @php
+                                            $lvl = strtoupper((string) ($log['level'] ?? ''));
+                                            $badgeColor = \LaveroAdmin\Admin\LogViewer\LogViewer::$levelColors[$lvl] ?? 'secondary';
+                                            $hasTrace = !empty($log['trace']);
+                                        @endphp
+                                        <tr class="lv-entry-row" data-level="{{ $lvl }}">
+                                            <td class="ps-3"><span class="badge bg-{{ $badgeColor }}">{{ $lvl }}</span></td>
+                                            <td><strong>{{ $log['env'] }}</strong></td>
+                                            <td class="la-tabular text-nowrap">{{ $log['time'] }}</td>
+                                            <td><code class="la-code lv-message">{{ $log['info'] }}</code></td>
+                                            <td class="text-end pe-3">
+                                                <div class="la-row-actions">
+                                                    @if($hasTrace)
+                                                        <button type="button"
+                                                                class="btn btn-xs btn-outline-primary text-nowrap"
+                                                                data-bs-toggle="collapse"
+                                                                data-bs-target="#trace-{{ $index }}">
+                                                            <i class="icon-info me-1"></i>{{ trans('lavero-admin-logs::log-viewer.exception') }}
+                                                        </button>
+                                                    @endif
+                                                    <button type="button"
+                                                            class="la-row-btn lv-copy-btn"
+                                                            data-copy-text="{{ $log['info'] }}"
+                                                            title="{{ trans('lavero-admin-logs::log-viewer.copy') }}">
+                                                        <i class="icon-copy"></i>
+                                                    </button>
+                                                </div>
+                                            </td>
+                                        </tr>
+                                        @if($hasTrace)
+                                            <tr class="lv-trace-row" data-level="{{ $lvl }}">
+                                                <td colspan="5" class="p-0 border-0">
+                                                    <div class="collapse la-console lv-trace-box" id="trace-{{ $index }}">
+                                                        <div class="d-flex justify-content-end mb-2">
+                                                            <button type="button"
+                                                                    class="btn btn-xs btn-outline-secondary lv-copy-btn"
+                                                                    data-copy-text="{{ $log['trace'] }}">
+                                                                <i class="icon-copy me-1"></i>{{ trans('lavero-admin-logs::log-viewer.copy') }}
+                                                            </button>
+                                                        </div>
+                                                        <div class="lv-trace-content">{!! \LaveroAdmin\Admin\LogViewer\LogViewer::formatTraceHtml($log['trace']) !!}</div>
+                                                    </div>
+                                                </td>
+                                            </tr>
+                                        @endif
+                                    @empty
+                                        <tr id="lv-empty-row">
+                                            <td colspan="5" class="border-0">
+                                                <div class="la-empty">
+                                                    <div class="la-empty__icon"><i class="icon-file-alt"></i></div>
+                                                    <div class="la-empty__title">{{ trans('lavero-admin-logs::log-viewer.empty_logs') }}</div>
+                                                    <div class="la-empty__desc">{{ trans('lavero-admin-logs::log-viewer.empty_logs_desc') }}</div>
+                                                </div>
+                                            </td>
+                                        </tr>
+                                    @endforelse
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+
+                    @if($prevUrl || $nextUrl)
+                        <div class="card-footer d-flex align-items-center justify-content-between">
+                            <div>
+                                @if($prevUrl)
+                                    <a href="{{ $prevUrl }}" class="btn btn-outline-secondary btn-sm">
+                                        <i class="icon-chevron-left me-1"></i>{{ trans('lavero-admin-logs::log-viewer.prev') }}
+                                    </a>
+                                @endif
+                            </div>
+                            <div>
+                                @if($nextUrl)
+                                    <a href="{{ $nextUrl }}" class="btn btn-outline-secondary btn-sm">
+                                        {{ trans('lavero-admin-logs::log-viewer.next') }}<i class="icon-chevron-right ms-1"></i>
+                                    </a>
+                                @endif
+                            </div>
+                        </div>
+                    @endif
                 </div>
             </div>
-        </div>
-    </div>
 
-    <div class="col-md-2">
+            <div class="col-xl-3 col-lg-4">
+                <div class="card mb-3">
+                    <div class="card-header d-flex align-items-center justify-content-between gap-2">
+                        <h3 class="card-title mb-0">{{ trans('lavero-admin-logs::log-viewer.files') }}</h3>
+                        <span class="badge bg-secondary la-tabular">{{ count($logFilesMeta) }}</span>
+                    </div>
+                    <div class="p-2 border-bottom">
+                        <input type="text"
+                               id="lv-file-search"
+                               class="form-control form-control-sm"
+                               placeholder="{{ trans('lavero-admin-logs::log-viewer.filter_files') }}">
+                    </div>
+                    <div class="card-body p-0 lv-file-list" id="lv-file-list">
+                        @foreach($logFilesMeta as $item)
+                            <a href="{{ route('log-viewer-file', ['file' => $item['param']]) }}"
+                               class="lv-file-item {{ $item['name'] === $fileName ? 'is-active' : '' }}"
+                               data-file-name="{{ strtolower($item['name']) }}"
+                               title="{{ $item['name'] }}">
+                                <div class="lv-file-name">
+                                    <i class="icon-{{ $item['name'] === $fileName ? 'folder-open' : 'folder' }} me-1 opacity-75"></i>{{ $item['name'] }}
+                                </div>
+                                <div class="lv-file-meta la-tabular">
+                                    <span>{{ $item['size_human'] }}</span>
+                                    <span>{{ $item['updated_at'] }}</span>
+                                </div>
+                            </a>
+                        @endforeach
+                    </div>
+                </div>
 
-        <div class="card card-solid">
-            <div class="card-header">
-                <h3 class="card-title">{{ trans('lavero-admin-logs::log-viewer.files') }}</h3>
-            </div>
-            <div class="card-body p-0">
-                <ul class="nav nav-pills flex-column">
-                    @foreach($logFiles as $logFile)
-                        <li @if($logFile == $fileName)class="active"@endif>
-                            <a href="{{ route('log-viewer-file', ['file' => str_replace($bypass_protected_urls_find,$bypass_protected_urls_replace,$logFile)]) }}"><i class="icon-{{ ($logFile == $fileName) ? 'folder-open' : 'folder' }}"></i>{{ $logFile }}</a>
-                        </li>
-                    @endforeach
-                </ul>
+                @if($hasFile)
+                    <div class="card">
+                        <div class="card-header">
+                            <h3 class="card-title mb-0">{{ trans('lavero-admin-logs::log-viewer.info') }}</h3>
+                        </div>
+                        <div class="card-body p-0">
+                            <div class="lv-info-row">
+                                <span class="lv-info-label">{{ trans('lavero-admin-logs::log-viewer.size') }}</span>
+                                <span class="lv-info-val la-tabular" id="lv-file-size">{{ $size }}</span>
+                            </div>
+                            <div class="lv-info-row">
+                                <span class="lv-info-label">{{ trans('lavero-admin-logs::log-viewer.updated') }}</span>
+                                <span class="lv-info-val la-tabular" id="lv-file-updated">{{ $updatedAt }}</span>
+                            </div>
+                            <div class="lv-info-row">
+                                <span class="lv-info-label">{{ trans('lavero-admin-logs::log-viewer.path') }}</span>
+                                <span class="lv-info-val"><code class="la-code">{{ $filePath }}</code></span>
+                            </div>
+                        </div>
+                    </div>
+                @endif
             </div>
         </div>
-
-        <div class="card card-solid mt-4">
-            <div class="card-header">
-                <h3 class="card-title">{{ trans('admin.info') ?? 'Info' }}</h3>
-            </div>
-            <div class="card-body p-0">
-                <ul class="nav nav-pills nav-stacked">
-                    <li style="margin: 10px;">
-                        <a>{{ trans('lavero-admin-logs::log-viewer.size') }}: {{ $size }}</a>
-                    </li>
-                    <li style="margin: 10px;">
-                        <a>{{ trans('lavero-admin-logs::log-viewer.updated') }}: {{ date('Y-m-d H:i:s', filectime($filePath)) }}</a>
-                    </li>
-                </ul>
-            </div>
-        </div>
-    </div>
+    @endif
 </div>
+
 <script data-exec-on-popstate>
-
     (function () {
-
-        document.querySelector('.log-refresh').addEventListener('click', function() {
-            admin.ajax.reload();
-        });
-
-        var pos = {{ $end }};
-
-        function changePos(offset){
-            pos = offset;
+        var root = document.getElementById('lv-root');
+        if (!root) {
+            return;
         }
 
-        function fetch() {
-            var url = '{{ $tailPath }}';
-            var data = { offset: pos };
-            admin.ajax.get(url, data, function (response) {
-                var payload = (response && response.data) ? response.data : {};
-                var logs = Array.isArray(payload.logs) ? payload.logs : [];
-                var tbody = document.querySelector('.table tbody');
-                if (tbody) {
-                    for (var i = 0; i < logs.length; i++) {
-                        tbody.insertAdjacentHTML('afterbegin', logs[i]);
-                    }
+        // Clean up any previous live polling timer from an earlier PJAX render.
+        if (window._lvPollTimer) {
+            clearInterval(window._lvPollTimer);
+            window._lvPollTimer = null;
+        }
+
+        var tailUrl = root.getAttribute('data-tail-url') || '';
+        var pos = parseInt(root.getAttribute('data-end-offset') || '0', 10) || 0;
+        var activeLevel = (root.getAttribute('data-filter-level') || '').toUpperCase();
+        var activeQuery = (root.getAttribute('data-filter-query') || '').toLowerCase().trim();
+        var labelCopied = root.getAttribute('data-label-copied') || 'Copied';
+        var labelCopy = root.getAttribute('data-label-copy') || 'Copy';
+        var labelLiveOn = root.getAttribute('data-label-live-on') || 'Pause live tail';
+        var labelLiveOff = root.getAttribute('data-label-live-off') || 'Start live tail';
+
+        var liveActive = false;
+        var isFetching = false;
+
+        function stopLive() {
+            liveActive = false;
+            if (window._lvPollTimer) {
+                clearInterval(window._lvPollTimer);
+                window._lvPollTimer = null;
+            }
+            var liveBtn = root.querySelector('.log-live');
+            if (liveBtn) {
+                liveBtn.classList.remove('is-playing');
+                liveBtn.setAttribute('title', labelLiveOff);
+            }
+        }
+
+        function matchesActiveFilter(row) {
+            if (!row) {
+                return false;
+            }
+            if (activeLevel) {
+                var rowLevel = (row.getAttribute('data-level') || '').toUpperCase();
+                if (rowLevel !== activeLevel) {
+                    return false;
                 }
-                if (typeof payload.pos !== 'undefined') {
-                    changePos(payload.pos);
+            }
+            if (activeQuery) {
+                var text = (row.textContent || '').toLowerCase();
+                if (text.indexOf(activeQuery) === -1) {
+                    return false;
+                }
+            }
+            return true;
+        }
+
+        function pollTail() {
+            if (!liveActive || !tailUrl || isFetching || document.hidden) {
+                return;
+            }
+            isFetching = true;
+
+            var sep = tailUrl.indexOf('?') === -1 ? '?' : '&';
+            var reqUrl = tailUrl + sep + 'offset=' + encodeURIComponent(pos);
+
+            fetch(reqUrl, {
+                method: 'GET',
+                headers: {
+                    'X-Requested-With': 'XMLHttpRequest',
+                    'Accept': 'application/json'
+                },
+                credentials: 'same-origin'
+            })
+                .then(function (res) {
+                    if (!res.ok) {
+                        throw new Error('HTTP ' + res.status);
+                    }
+                    return res.json();
+                })
+                .then(function (payload) {
+                    if (!liveActive || !document.getElementById('lv-root')) {
+                        stopLive();
+                        return;
+                    }
+
+                    if (typeof payload.pos === 'number') {
+                        pos = payload.pos;
+                    }
+                    if (payload.size) {
+                        var sizeEl = document.getElementById('lv-file-size');
+                        if (sizeEl) {
+                            sizeEl.textContent = payload.size;
+                        }
+                    }
+                    if (payload.updated) {
+                        var updatedEl = document.getElementById('lv-file-updated');
+                        if (updatedEl) {
+                            updatedEl.textContent = payload.updated;
+                        }
+                    }
+
+                    var logs = Array.isArray(payload.logs) ? payload.logs : [];
+                    var tbody = document.getElementById('lv-tbody');
+                    if (tbody && logs.length > 0) {
+                        var emptyRow = document.getElementById('lv-empty-row');
+                        if (emptyRow) {
+                            emptyRow.remove();
+                        }
+
+                        var fragment = document.createDocumentFragment();
+                        var temp = document.createElement('tbody');
+
+                        for (var i = 0; i < logs.length; i++) {
+                            temp.innerHTML = logs[i];
+                            while (temp.firstChild) {
+                                var node = temp.firstChild;
+                                if (node.nodeType === 1 && (node.classList.contains('lv-entry-row') || node.classList.contains('lv-trace-row'))) {
+                                    if (node.classList.contains('lv-entry-row') && !matchesActiveFilter(node)) {
+                                        node.style.display = 'none';
+                                    } else if (node.classList.contains('lv-trace-row') && activeQuery) {
+                                        var prevRow = fragment.lastElementChild;
+                                        if (prevRow && prevRow.style.display === 'none') {
+                                            node.style.display = 'none';
+                                        }
+                                    }
+                                }
+                                fragment.appendChild(node);
+                            }
+                        }
+
+                        tbody.insertBefore(fragment, tbody.firstChild);
+                    }
+                })
+                .catch(function () {
+                    // Keep polling silently on transient network glitches.
+                })
+                .finally(function () {
+                    isFetching = false;
+                });
+        }
+
+        function startLive() {
+            if (!tailUrl) {
+                return;
+            }
+            stopLive();
+            liveActive = true;
+            var liveBtn = root.querySelector('.log-live');
+            if (liveBtn) {
+                liveBtn.classList.add('is-playing');
+                liveBtn.setAttribute('title', labelLiveOn);
+            }
+            pollTail();
+            window._lvPollTimer = setInterval(pollTail, 3000);
+        }
+
+        // Refresh button
+        var refreshBtn = root.querySelector('.log-refresh');
+        if (refreshBtn && !refreshBtn.dataset.lvInitialized) {
+            refreshBtn.dataset.lvInitialized = '1';
+            refreshBtn.addEventListener('click', function () {
+                if (window.admin && admin.ajax && typeof admin.ajax.reload === 'function') {
+                    admin.ajax.reload();
+                } else {
+                    window.location.reload();
                 }
             });
         }
 
-        function clickDisableLive(event) {
-            if (!event.target || event.target.getAttribute('id') !== 'live-indicator') {
-                disableLive();
-            }
-        }
-
-        function disableLive() {
-            window.logViewerState = 'pause';
-            document.removeEventListener('click', window._logViewerDisableLive || clickDisableLive);
-            var indicator = document.querySelector('#live-indicator');
-            if (indicator) {
-                indicator.classList.add('icon-play');
-                indicator.classList.remove('icon-pause');
-            }
-            if (window.refreshTimeout) {
-                clearTimeout(window.refreshTimeout);
-            }
-        }
-
-        window._logViewerDisableLive = clickDisableLive;
-
-        var liveBtn = document.querySelector('.log-live');
+        // Live tail button
+        var liveBtn = root.querySelector('.log-live');
         if (liveBtn && !liveBtn.dataset.lvInitialized) {
             liveBtn.dataset.lvInitialized = '1';
             liveBtn.addEventListener('click', function () {
-                var indicator = document.querySelector('#live-indicator');
-                if (typeof window.logViewerState === 'undefined' || window.logViewerState === 'pause') {
-                    if (indicator) {
-                        indicator.classList.add('icon-pause');
-                        indicator.classList.remove('icon-play');
-                    }
-
-                    window.logViewerState = 'play';
-                    setTimeout(function () {
-                        document.removeEventListener('click', clickDisableLive);
-                        document.addEventListener('click', clickDisableLive);
-                    }, 10);
+                if (liveActive) {
+                    stopLive();
                 } else {
-                    window.logViewerState = 'pause';
-                    disableLive();
-                    return;
+                    startLive();
                 }
-
-                if (window.refreshTimeout) {
-                    clearTimeout(window.refreshTimeout);
-                }
-                window.refreshTimeout = setTimeout(function () {
-                    admin.ajax.reload();
-                }, 5000);
             });
         }
 
-        if (window.logViewerState === 'play') {
-            var indicator = document.querySelector('#live-indicator');
-            if (indicator) {
-                indicator.classList.remove('icon-play');
-                indicator.classList.add('icon-pause');
-            }
-
-            if (window.refreshTimeout) {
-                clearTimeout(window.refreshTimeout);
-            }
-            window.refreshTimeout = setTimeout(function () {
-                admin.ajax.reload();
-            }, 5000);
-        }
+        // Auto-submit filter form when changing level or per-page
+        var filterForm = document.getElementById('lv-filter-form');
         var levelSelect = document.getElementById('log-level-filter');
-        var searchInput = document.getElementById('log-search-input');
-        function applyLogFilters() {
-            var lvl = (levelSelect ? levelSelect.value : '').toUpperCase();
-            var q = (searchInput ? searchInput.value : '').toLowerCase().trim();
-            var rows = document.querySelectorAll('.table tbody tr');
-            for (var i = 0; i < rows.length; i++) {
-                var row = rows[i];
-                if (row.querySelector('.collapse')) continue;
-                var badge = row.querySelector('.badge');
-                var rowLvl = badge ? badge.textContent.trim().toUpperCase() : '';
-                var text = row.textContent.toLowerCase();
-                var matchLvl = !lvl || rowLvl === lvl;
-                var matchQ = !q || text.indexOf(q) !== -1;
-                var show = matchLvl && matchQ;
-                row.style.display = show ? '' : 'none';
-                var next = rows[i + 1];
-                if (next && next.querySelector('.collapse')) {
-                    next.style.display = show ? '' : 'none';
-                }
+        var perPageSelect = document.getElementById('log-per-page');
+        [levelSelect, perPageSelect].forEach(function (el) {
+            if (el && !el.dataset.lvInitialized) {
+                el.dataset.lvInitialized = '1';
+                el.addEventListener('change', function () {
+                    if (filterForm) {
+                        filterForm.submit();
+                    }
+                });
             }
-        }
-        if (levelSelect) levelSelect.addEventListener('change', applyLogFilters);
-        if (searchInput) searchInput.addEventListener('input', applyLogFilters);
-    })();
+        });
 
+        // Sidebar file search
+        var fileSearch = document.getElementById('lv-file-search');
+        if (fileSearch && !fileSearch.dataset.lvInitialized) {
+            fileSearch.dataset.lvInitialized = '1';
+            fileSearch.addEventListener('input', function () {
+                var q = (fileSearch.value || '').toLowerCase().trim();
+                var items = root.querySelectorAll('#lv-file-list .lv-file-item');
+                for (var i = 0; i < items.length; i++) {
+                    var name = items[i].getAttribute('data-file-name') || '';
+                    items[i].style.display = (!q || name.indexOf(q) !== -1) ? '' : 'none';
+                }
+            });
+        }
+
+        // Bind document-level listeners only once (PJAX-safe)
+        if (!window._lvDocumentBound) {
+            window._lvDocumentBound = true;
+
+            document.addEventListener('click', function (event) {
+                var copyBtn = event.target.closest ? event.target.closest('.lv-copy-btn') : null;
+                if (!copyBtn) {
+                    return;
+                }
+                var text = copyBtn.getAttribute('data-copy-text') || '';
+                if (!text) {
+                    return;
+                }
+
+                var currentRoot = document.getElementById('lv-root');
+                var currentCopied = (currentRoot && currentRoot.getAttribute('data-label-copied')) || 'Copied';
+                var currentCopy = (currentRoot && currentRoot.getAttribute('data-label-copy')) || 'Copy';
+
+                var onSuccess = function () {
+                    var prevTitle = copyBtn.getAttribute('title') || currentCopy;
+                    copyBtn.classList.add('is-copied');
+                    copyBtn.setAttribute('title', currentCopied);
+                    var icon = copyBtn.querySelector('i');
+                    if (icon) {
+                        icon.className = 'icon-check' + (copyBtn.textContent.trim() ? ' me-1' : '');
+                    }
+                    setTimeout(function () {
+                        copyBtn.classList.remove('is-copied');
+                        copyBtn.setAttribute('title', prevTitle);
+                        if (icon) {
+                            icon.className = 'icon-copy' + (copyBtn.textContent.trim() ? ' me-1' : '');
+                        }
+                    }, 1200);
+                };
+
+                if (navigator.clipboard && navigator.clipboard.writeText) {
+                    navigator.clipboard.writeText(text).then(onSuccess).catch(function () {});
+                } else {
+                    var ta = document.createElement('textarea');
+                    ta.value = text;
+                    ta.style.position = 'fixed';
+                    ta.style.opacity = '0';
+                    document.body.appendChild(ta);
+                    ta.select();
+                    try {
+                        document.execCommand('copy');
+                        onSuccess();
+                    } catch (e) {}
+                    document.body.removeChild(ta);
+                }
+            });
+
+            document.addEventListener('submit', function (event) {
+                var form = event.target;
+                if (!form || !form.hasAttribute || !form.hasAttribute('data-lv-confirm')) {
+                    return;
+                }
+                var message = form.getAttribute('data-lv-confirm') || '';
+                if (message && !window.confirm(message)) {
+                    event.preventDefault();
+                }
+            });
+
+            var cleanupLive = function () {
+                if (window._lvPollTimer) {
+                    clearInterval(window._lvPollTimer);
+                    window._lvPollTimer = null;
+                }
+            };
+            document.addEventListener('pjax:start', cleanupLive);
+            document.addEventListener('pjax:beforeReplace', cleanupLive);
+        }
+    })();
 </script>

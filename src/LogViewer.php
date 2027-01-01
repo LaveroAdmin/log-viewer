@@ -5,103 +5,11 @@ namespace LaveroAdmin\Admin\LogViewer;
 use LaveroAdmin\Admin\Extension;
 
 /**
- * Class LogViewer.
+ * Laravel log file reader, parser, and viewer extension.
  */
 class LogViewer extends Extension
 {
     use BootExtension;
-
-    /**
-     * The log file name.
-     *
-     * @var string
-     */
-    public $file;
-
-    /**
-     * Enable bypass of protected files in request.
-     *
-     * @var bool
-     */
-    public $bypass_protected_urls = false;
-
-    /**
-     * Array with strings to find in filenames.
-     *
-     * @var array
-     */
-    public $bypass_protected_urls_find = [];
-
-    /**
-     * Array with strings to replace in filenames.
-     *
-     * @var array
-     */
-    public $bypass_protected_urls_replace = [];
-
-    /**
-     * The path of log file.
-     *
-     * @var string
-     */
-    protected $filePath;
-
-    /**
-     * Start and end offset in current page.
-     *
-     * @var array
-     */
-    protected $pageOffset = [];
-
-    /**
-     * @var array
-     */
-    public static $levelColors = [
-        'EMERGENCY' => 'danger',
-        'ALERT'     => 'primary',
-        'CRITICAL'  => 'danger',
-        'ERROR'     => 'warning',
-        'WARNING'   => 'warning',
-        'NOTICE'    => 'info',
-        'INFO'      => 'info',
-        'DEBUG'     => 'success',
-    ];
-
-    /**
-     * LogViewer constructor.
-     *
-     * @param null $file
-     */
-    public function __construct($file = null)
-    {
-        $this->bypass_protected_urls = static::config('bypass_protected_urls', false);
-        if ($this->bypass_protected_urls) {
-            $this->bypass_protected_urls_find    = static::config('bypass_protected_urls_find', ['.']);
-            $this->bypass_protected_urls_replace = static::config('bypass_protected_urls_replace', ['[dot]']);
-        }
-
-        if (is_null($file)) {
-            $file = $this->getLastModifiedLog();
-        }
-
-        if ($this->bypass_protected_urls) {
-            $file = $this->revert_bypass($file);
-        }
-
-        $this->file = $file;
-
-        $this->getFilePath();
-    }
-
-    public function set_bypass($file)
-    {
-        return str_replace($this->bypass_protected_urls_find, $this->bypass_protected_urls_replace, $file);
-    }
-
-    public function revert_bypass($file)
-    {
-        return str_replace($this->bypass_protected_urls_replace, $this->bypass_protected_urls_find, $file);
-    }
 
     /**
      * Maximum bytes read per fetch/tail call to prevent memory exhaustion.
@@ -111,15 +19,171 @@ class LogViewer extends Extension
     protected const MAX_READ_BYTES = 2097152;
 
     /**
-     * Get file path by giving log file name.
+     * Maximum bytes scanned during server-side filtered search.
      *
-     * @throws \Exception
+     * @var int
+     */
+    protected const MAX_SEARCH_BYTES = 4194304;
+
+    /**
+     * Allowed page size options.
+     *
+     * @var array<int, int>
+     */
+    public const PAGE_SIZES = [20, 50, 100, 200];
+
+    /**
+     * The selected log file name.
+     *
+     * @var string
+     */
+    public $file = '';
+
+    /**
+     * Enable bypass of protected filenames in request URLs.
+     *
+     * @var bool
+     */
+    public $bypass_protected_urls = false;
+
+    /**
+     * Strings to find in filenames when bypassing protected URLs.
+     *
+     * @var array<int, string>
+     */
+    public $bypass_protected_urls_find = [];
+
+    /**
+     * Replacement strings for filenames when bypassing protected URLs.
+     *
+     * @var array<int, string>
+     */
+    public $bypass_protected_urls_replace = [];
+
+    /**
+     * Resolved absolute path of the selected log file.
+     *
+     * @var string
+     */
+    protected $filePath = '';
+
+    /**
+     * Start and end byte offsets of the current page.
+     *
+     * @var array{start: int, end: int}
+     */
+    protected $pageOffset = ['start' => 0, 'end' => 0];
+
+    /**
+     * Bootstrap color mapping by log level.
+     *
+     * @var array<string, string>
+     */
+    public static $levelColors = [
+        'EMERGENCY' => 'danger',
+        'ALERT'     => 'danger',
+        'CRITICAL'  => 'danger',
+        'ERROR'     => 'danger',
+        'WARNING'   => 'warning',
+        'NOTICE'    => 'info',
+        'INFO'      => 'info',
+        'DEBUG'     => 'success',
+    ];
+
+    /**
+     * Create a new LogViewer instance.
+     *
+     * @param string|null $file Optional log filename relative to storage/logs.
+     *
+     * @throws \Exception When an explicit filename is invalid or outside storage/logs.
+     */
+    public function __construct($file = null)
+    {
+        $this->bypass_protected_urls = (bool) static::config('bypass_protected_urls', false);
+        if ($this->bypass_protected_urls) {
+            $this->bypass_protected_urls_find    = (array) static::config('bypass_protected_urls_find', ['.']);
+            $this->bypass_protected_urls_replace = (array) static::config('bypass_protected_urls_replace', ['[dot]']);
+        }
+
+        if ($file === null) {
+            $latest = $this->getLastModifiedLog();
+            if ($latest === null) {
+                $this->file = '';
+                $this->filePath = '';
+
+                return;
+            }
+            $file = $latest;
+        }
+
+        $file = (string) $file;
+        if ($this->bypass_protected_urls) {
+            $file = $this->revert_bypass($file);
+        }
+
+        $this->file = $file;
+
+        if ($this->file !== '') {
+            $this->getFilePath();
+        }
+    }
+
+    /**
+     * Whether a valid log file is currently loaded.
+     *
+     * @return bool
+     */
+    public function hasFile(): bool
+    {
+        return $this->filePath !== '' && is_file($this->filePath);
+    }
+
+    /**
+     * Encode a log filename for URLs when protected URL bypass is enabled.
+     *
+     * @param string $file Raw log filename.
      *
      * @return string
      */
-    public function getFilePath()
+    public function set_bypass($file): string
     {
-        if (!$this->filePath) {
+        if (!$this->bypass_protected_urls || empty($this->bypass_protected_urls_find)) {
+            return (string) $file;
+        }
+
+        return str_replace($this->bypass_protected_urls_find, $this->bypass_protected_urls_replace, (string) $file);
+    }
+
+    /**
+     * Decode a bypassed log filename back to its original name.
+     *
+     * @param string $file Encoded log filename.
+     *
+     * @return string
+     */
+    public function revert_bypass($file): string
+    {
+        if (!$this->bypass_protected_urls || empty($this->bypass_protected_urls_replace)) {
+            return (string) $file;
+        }
+
+        return str_replace($this->bypass_protected_urls_replace, $this->bypass_protected_urls_find, (string) $file);
+    }
+
+    /**
+     * Resolve and validate the absolute path of the current log file.
+     *
+     * @return string
+     *
+     * @throws \Exception When the directory or file is missing, invalid, or outside storage/logs.
+     */
+    public function getFilePath(): string
+    {
+        if ($this->file === '') {
+            return '';
+        }
+
+        if ($this->filePath === '') {
             $logsDir = realpath(storage_path('logs'));
             if ($logsDir === false) {
                 throw new \Exception('Logs directory does not exist.');
@@ -149,117 +213,224 @@ class LogViewer extends Extension
     }
 
     /**
-     * Get size of log file.
+     * Get the size of the current log file in bytes.
      *
      * @return int
      */
-    public function getFilesize()
+    public function getFilesize(): int
     {
-        return filesize($this->filePath);
-    }
-
-    /**
-     * Get log file list in storage.
-     *
-     * @param int $count
-     *
-     * @return array
-     */
-    public function getLogFiles($count = 20, $only_files = false)
-    {
-        $files = glob(storage_path('logs/*'));
-        if ($only_files) {
-            $files = array_filter($files, 'is_file');
+        if (!$this->hasFile()) {
+            return 0;
         }
-        $files = array_combine($files, array_map('filemtime', $files));
-        arsort($files);
 
-        $files = array_map('basename', array_keys($files));
+        clearstatcache(true, $this->filePath);
+        $size = @filesize($this->filePath);
 
-        return array_slice($files, 0, $count);
+        return $size === false ? 0 : (int) $size;
     }
 
     /**
-     * Get the last modified log file.
+     * Get the last modification timestamp of the current log file.
      *
-     * @return string
+     * @return int|null
      */
-    public function getLastModifiedLog()
+    public function getFileModifiedAt(): ?int
     {
-        $logs = $this->getLogFiles(20, true);
+        if (!$this->hasFile()) {
+            return null;
+        }
 
-        return current($logs);
+        clearstatcache(true, $this->filePath);
+        $mtime = @filemtime($this->filePath);
+
+        return $mtime === false ? null : (int) $mtime;
     }
 
     /**
-     * Get previous page url.
+     * Get sorted `.log` filenames from storage/logs.
      *
-     * @return bool|string
+     * @param int  $count     Maximum number of files to return (0 for unlimited).
+     * @param bool $onlyFiles Kept for backward compatibility; only regular `.log` files are returned.
+     *
+     * @return array<int, string>
      */
-    public function getPrevPageUrl()
+    public function getLogFiles($count = 0, $onlyFiles = true): array
     {
-        if ($this->pageOffset['end'] >= $this->getFilesize() - 1) {
+        $pattern = storage_path('logs/*.log');
+        $files = @glob($pattern);
+        if (!is_array($files) || empty($files)) {
+            return [];
+        }
+
+        $files = array_filter($files, static function (string $path): bool {
+            return is_file($path) && strtolower(pathinfo($path, PATHINFO_EXTENSION)) === 'log';
+        });
+
+        if (empty($files)) {
+            return [];
+        }
+
+        $mtimes = [];
+        foreach ($files as $path) {
+            $mtimes[$path] = (int) (@filemtime($path) ?: 0);
+        }
+
+        arsort($mtimes);
+        $names = array_map('basename', array_keys($mtimes));
+
+        if ($count > 0) {
+            return array_slice($names, 0, $count);
+        }
+
+        return $names;
+    }
+
+    /**
+     * Get `.log` files along with size and last-modified metadata.
+     *
+     * @param int $count Maximum number of files to return (0 for unlimited).
+     *
+     * @return array<int, array{name: string, param: string, size: int, size_human: string, mtime: int, updated_at: string}>
+     */
+    public function getLogFilesWithMeta(int $count = 0): array
+    {
+        $logsDir = storage_path('logs');
+        $items = [];
+
+        foreach ($this->getLogFiles($count, true) as $name) {
+            $fullPath = $logsDir . DIRECTORY_SEPARATOR . $name;
+            $size = (int) (@filesize($fullPath) ?: 0);
+            $mtime = (int) (@filemtime($fullPath) ?: 0);
+
+            $items[] = [
+                'name'       => $name,
+                'param'      => $this->set_bypass($name),
+                'size'       => $size,
+                'size_human' => static::bytesToHuman($size),
+                'mtime'      => $mtime,
+                'updated_at' => $mtime > 0 ? date('Y-m-d H:i', $mtime) : '',
+            ];
+        }
+
+        return $items;
+    }
+
+    /**
+     * Get the most recently modified `.log` filename.
+     *
+     * @return string|null
+     */
+    public function getLastModifiedLog(): ?string
+    {
+        $logs = $this->getLogFiles(1, true);
+
+        return $logs[0] ?? null;
+    }
+
+    /**
+     * Get the previous (older entries) page URL.
+     *
+     * @param int $perPage Entries per page.
+     *
+     * @return string|false
+     */
+    public function getPrevPageUrl(int $perPage = 20)
+    {
+        if (!$this->hasFile() || $this->pageOffset['end'] >= $this->getFilesize() - 1) {
             return false;
         }
 
-        return route('log-viewer-file', [
-            'file' => $this->set_bypass($this->file), 'offset' => $this->pageOffset['end'],
-        ]);
+        $params = [
+            'file'   => $this->set_bypass($this->file),
+            'offset' => $this->pageOffset['end'],
+        ];
+        if ($perPage !== 20) {
+            $params['per_page'] = $perPage;
+        }
+
+        return route('log-viewer-file', $params);
     }
 
     /**
-     * Get Next page url.
+     * Get the next (newer entries) page URL.
      *
-     * @return bool|string
+     * @param int $perPage Entries per page.
+     *
+     * @return string|false
      */
-    public function getNextPageUrl()
+    public function getNextPageUrl(int $perPage = 20)
     {
-        if ($this->pageOffset['start'] == 0) {
+        if (!$this->hasFile() || $this->pageOffset['start'] <= 0) {
             return false;
         }
 
-        return route('log-viewer-file', [
-            'file' => $this->set_bypass($this->file), 'offset' => -$this->pageOffset['start'],
-        ]);
+        $params = [
+            'file'   => $this->set_bypass($this->file),
+            'offset' => -$this->pageOffset['start'],
+        ];
+        if ($perPage !== 20) {
+            $params['per_page'] = $perPage;
+        }
+
+        return route('log-viewer-file', $params);
     }
 
     /**
-     * Fetch logs by giving offset.
+     * Fetch a page of log entries starting from the given byte offset.
      *
-     * @param int $seek
-     * @param int $lines
-     * @param int $buffer
+     * @param int|string|null $seek   Byte offset (positive reads forward, negative/zero reads backward).
+     * @param int             $lines  Number of log entries to return.
+     * @param int             $buffer Chunk read size in bytes.
      *
-     * @return array
+     * @return array<int, array<string, string>>
      *
      * @see http://www.geekality.net/2011/05/28/php-tail-tackling-large-files/
      */
-    public function fetch($seek = 0, $lines = 20, $buffer = 4096)
+    public function fetch($seek = 0, int $lines = 20, int $buffer = 4096): array
     {
-        if (!file_exists($this->filePath) || is_dir($this->filePath)) {
+        if (!$this->hasFile()) {
             $this->pageOffset = ['start' => 0, 'end' => 0];
 
-            return $this->parseLog('');
+            return [];
         }
-        $f = fopen($this->filePath, 'rb');
 
-        if ($seek) {
-            fseek($f, abs($seek));
+        $fileSize = $this->getFilesize();
+        if ($fileSize === 0) {
+            $this->pageOffset = ['start' => 0, 'end' => 0];
+
+            return [];
+        }
+
+        $lines = max(1, min(200, $lines));
+        $seek = (int) $seek;
+
+        $f = @fopen($this->filePath, 'rb');
+        if ($f === false) {
+            $this->pageOffset = ['start' => 0, 'end' => 0];
+
+            return [];
+        }
+
+        if ($seek !== 0) {
+            $target = min(abs($seek), max(0, $fileSize - 1));
+            fseek($f, $target);
         } else {
             fseek($f, 0, SEEK_END);
         }
 
-        if (fread($f, 1) != "\n") {
-            $lines -= 1;
+        $currentPos = ftell($f);
+        if ($currentPos > 0) {
+            fseek($f, -1, SEEK_CUR);
+            if (fread($f, 1) !== "\n") {
+                $lines -= 1;
+            }
         }
-        fseek($f, -1, SEEK_CUR);
 
-        // Start reading
         $bytesRead = 0;
-        if ($seek > 0) {
-            $output = '';
+        $output = '';
 
-            $this->pageOffset['start'] = ftell($f);
+        if ($seek > 0) {
+            $this->pageOffset['start'] = (int) ftell($f);
 
             while (!feof($f) && $lines >= 0 && $bytesRead < self::MAX_READ_BYTES) {
                 $chunk = fread($f, $buffer);
@@ -271,7 +442,7 @@ class LogViewer extends Extension
                 $lines -= substr_count($chunk, "\n[20");
             }
 
-            $this->pageOffset['end'] = ftell($f);
+            $this->pageOffset['end'] = (int) ftell($f);
 
             while ($lines++ < 0) {
                 $pos = strrpos($output, "\n[20");
@@ -279,29 +450,28 @@ class LogViewer extends Extension
                     break;
                 }
                 $strpos = $pos + 1;
-                $_      = mb_strlen($output, '8bit') - $strpos;
+                $tailLen = strlen($output) - $strpos;
                 $output = substr($output, 0, $strpos);
-                $this->pageOffset['end'] -= $_;
+                $this->pageOffset['end'] -= $tailLen;
             }
         } else {
-            $output = '';
-
-            $this->pageOffset['end'] = ftell($f);
+            $this->pageOffset['end'] = (int) ftell($f);
 
             while (ftell($f) > 0 && $lines >= 0 && $bytesRead < self::MAX_READ_BYTES) {
-                $offset = min(ftell($f), $buffer);
+                $offset = min((int) ftell($f), $buffer);
                 fseek($f, -$offset, SEEK_CUR);
                 $chunk = fread($f, $offset);
                 if ($chunk === false || $chunk === '') {
                     break;
                 }
-                $bytesRead += strlen($chunk);
-                $output = $chunk.$output;
-                fseek($f, -mb_strlen($chunk, '8bit'), SEEK_CUR);
+                $chunkLen = strlen($chunk);
+                $bytesRead += $chunkLen;
+                $output = $chunk . $output;
+                fseek($f, -$chunkLen, SEEK_CUR);
                 $lines -= substr_count($chunk, "\n[20");
             }
 
-            $this->pageOffset['start'] = ftell($f);
+            $this->pageOffset['start'] = (int) ftell($f);
 
             while ($lines++ < 0) {
                 $pos = strpos($output, "\n[20");
@@ -320,22 +490,121 @@ class LogViewer extends Extension
     }
 
     /**
-     * Get tail logs in log file.
+     * Search log entries from the end of the file matching query and/or level.
      *
-     * @param int $seek
+     * @param string $query    Case-insensitive substring query.
+     * @param string $level    Optional log level filter (e.g. `ERROR`).
+     * @param int    $limit    Maximum matching entries to return.
+     * @param int    $maxBytes Maximum bytes to scan from EOF (defaults to MAX_SEARCH_BYTES).
      *
-     * @return array
+     * @return array{logs: array<int, array<string, string>>, truncated: bool, scanned_bytes: int}
      */
-    public function tail($seek)
+    public function search(string $query = '', string $level = '', int $limit = 50, int $maxBytes = 0): array
     {
-        // Open the file
-        $f = fopen($this->filePath, 'rb');
+        if (!$this->hasFile()) {
+            return ['logs' => [], 'truncated' => false, 'scanned_bytes' => 0];
+        }
 
-        if (!$seek) {
-            // Jump to last character
-            fseek($f, -1, SEEK_END);
+        $fileSize = $this->getFilesize();
+        if ($fileSize === 0) {
+            return ['logs' => [], 'truncated' => false, 'scanned_bytes' => 0];
+        }
+
+        $limit = max(1, min(200, $limit));
+        $maxBytes = $maxBytes > 0 ? $maxBytes : self::MAX_SEARCH_BYTES;
+        $needle = mb_strtolower(trim($query));
+        $levelFilter = strtoupper(trim($level));
+
+        $f = @fopen($this->filePath, 'rb');
+        if ($f === false) {
+            return ['logs' => [], 'truncated' => false, 'scanned_bytes' => 0];
+        }
+
+        $readSize = min($fileSize, $maxBytes);
+        $truncated = $fileSize > $maxBytes;
+        $startPos = $fileSize - $readSize;
+
+        fseek($f, $startPos);
+        $output = '';
+        $remaining = $readSize;
+
+        while ($remaining > 0 && !feof($f)) {
+            $chunk = fread($f, min(65536, $remaining));
+            if ($chunk === false || $chunk === '') {
+                break;
+            }
+            $output .= $chunk;
+            $remaining -= strlen($chunk);
+        }
+
+        fclose($f);
+
+        $this->pageOffset = ['start' => $startPos, 'end' => $fileSize];
+
+        $entries = $this->parseLog($output);
+        $matched = [];
+
+        foreach ($entries as $entry) {
+            if ($levelFilter !== '' && strtoupper($entry['level']) !== $levelFilter) {
+                continue;
+            }
+
+            if ($needle !== '') {
+                $haystack = mb_strtolower(
+                    $entry['time'] . ' ' . $entry['env'] . ' ' . $entry['level'] . ' ' . $entry['info'] . ' ' . $entry['trace']
+                );
+                if (mb_strpos($haystack, $needle) === false) {
+                    continue;
+                }
+            }
+
+            $matched[] = $entry;
+            if (count($matched) >= $limit) {
+                break;
+            }
+        }
+
+        return [
+            'logs'          => $matched,
+            'truncated'     => $truncated,
+            'scanned_bytes' => strlen($output),
+        ];
+    }
+
+    /**
+     * Read newly appended log entries starting from the given byte offset.
+     *
+     * @param int|string|null $seek Byte offset returned by the previous tail call.
+     *
+     * @return array{0: int, 1: array<int, string>, 2: array<string, int>}
+     */
+    public function tail($seek): array
+    {
+        if (!$this->hasFile()) {
+            return [0, [], []];
+        }
+
+        $fileSize = $this->getFilesize();
+        if ($fileSize === 0) {
+            return [0, [], []];
+        }
+
+        $seek = (int) $seek;
+        if ($seek > $fileSize) {
+            // File was rotated or truncated since the last poll.
+            $seek = 0;
+        }
+
+        $f = @fopen($this->filePath, 'rb');
+        if ($f === false) {
+            return [$seek, [], []];
+        }
+
+        if ($seek <= 0) {
+            $start = max(0, $fileSize - self::MAX_READ_BYTES);
+            fseek($f, $start);
         } else {
-            fseek($f, abs($seek));
+            fseek($f, $seek);
         }
 
         $output = '';
@@ -350,47 +619,144 @@ class LogViewer extends Extension
             $output .= $chunk;
         }
 
-        $pos = ftell($f);
-
+        $pos = (int) ftell($f);
         fclose($f);
 
-        $logs = [];
-
-        foreach ($this->parseLog(trim($output)) as $log) {
-            $logs[] = $this->renderTableRow($log);
+        if (trim($output) === '') {
+            return [$pos, [], []];
         }
 
-        return [$pos, $logs];
+        $parsed = $this->parseLog($output);
+        $rows = [];
+        foreach ($parsed as $log) {
+            $rows[] = $this->renderTableRow($log);
+        }
+
+        return [$pos, $rows, static::countByLevel($parsed)];
     }
 
     /**
-     * Render table row.
+     * Delete the currently loaded log file.
      *
-     * @param $log
+     * @return bool
+     */
+    public function deleteFile(): bool
+    {
+        if (!$this->hasFile()) {
+            return false;
+        }
+
+        return @unlink($this->filePath);
+    }
+
+    /**
+     * Count entries grouped by uppercase log level.
+     *
+     * @param array<int, array<string, string>> $logs Parsed log entries.
+     *
+     * @return array<string, int>
+     */
+    public static function countByLevel(array $logs): array
+    {
+        $counts = [];
+        foreach ($logs as $log) {
+            $level = strtoupper((string) ($log['level'] ?? ''));
+            if ($level === '') {
+                continue;
+            }
+            $counts[$level] = ($counts[$level] ?? 0) + 1;
+        }
+
+        return $counts;
+    }
+
+    /**
+     * Format byte size into a human-readable string.
+     *
+     * @param int $bytes Size in bytes.
      *
      * @return string
      */
-    protected function renderTableRow($log)
+    public static function bytesToHuman(int $bytes): string
     {
-        $level = (string) ($log['level'] ?? '');
+        $units = ['B', 'KB', 'MB', 'GB', 'TB', 'PB'];
+        $value = max(0, (float) $bytes);
+        $lastIndex = count($units) - 1;
+
+        for ($i = 0; $value >= 1024 && $i < $lastIndex; $i++) {
+            $value /= 1024;
+        }
+
+        return round($value, 2) . ' ' . $units[$i];
+    }
+
+    /**
+     * Safely format an exception/stack trace for display inside `.la-console`.
+     *
+     * @param string $trace Raw trace string (already redacted).
+     *
+     * @return string Escaped HTML markup.
+     */
+    public static function formatTraceHtml(string $trace): string
+    {
+        if ($trace === '') {
+            return '';
+        }
+
+        $lines = preg_split("/\r\n|\r|\n/", $trace) ?: [];
+        $html = [];
+
+        foreach ($lines as $line) {
+            $escaped = e($line);
+            if (preg_match('/^#\d+\s/', $line)) {
+                $isVendor = (strpos($line, '/vendor/') !== false || strpos($line, '\\vendor\\') !== false);
+                $class = $isVendor ? 'lv-frame lv-frame-vendor' : 'lv-frame lv-frame-app';
+                $html[] = '<span class="' . $class . '">' . $escaped . '</span>';
+            } elseif (strpos($line, '{\"exception\"') === 0 || strpos($line, '{"exception"') === 0 || strpos($line, '[stacktrace]') === 0) {
+                $html[] = '<span class="lv-frame-meta">' . $escaped . '</span>';
+            } else {
+                $html[] = $escaped;
+            }
+        }
+
+        return implode("\n", $html);
+    }
+
+    /**
+     * Render a single HTML table row for tail responses.
+     *
+     * @param array<string, string> $log Parsed log entry.
+     *
+     * @return string
+     */
+    protected function renderTableRow(array $log): string
+    {
+        $level = strtoupper((string) ($log['level'] ?? ''));
         $env = (string) ($log['env'] ?? '');
         $time = (string) ($log['time'] ?? '');
         $info = (string) ($log['info'] ?? '');
         $traceText = (string) ($log['trace'] ?? '');
 
         $color = self::$levelColors[$level] ?? 'secondary';
+        $index = 'tail-' . bin2hex(random_bytes(4));
 
-        $index = uniqid();
+        $exceptionLabel = e(trans('lavero-admin-logs::log-viewer.exception'));
+        $copyLabel = e(trans('lavero-admin-logs::log-viewer.copy'));
 
-        $button = '';
+        $actions = '<button type="button" class="la-row-btn lv-copy-btn" data-copy-text="' . e($info) . '" title="' . $copyLabel . '"><i class="icon-copy"></i></button>';
         $trace = '';
 
         if ($traceText !== '') {
-            $escapedTrace = e($traceText);
-            $button = "<button type=\"button\" class=\"btn btn-outline-primary btn-xs text-nowrap\" data-bs-toggle=\"collapse\" data-bs-target=\"#trace-{$index}\"><i class=\"icon-info me-1\"></i>Exception</button>";
-            $trace = "<tr>
-    <td colspan=\"5\" class=\"p-0 border-0\"><div class=\"collapse la-console rounded-0 border-start-0 border-end-0\" id=\"trace-{$index}\">{$escapedTrace}</div></td>
-</tr>";
+            $formattedTrace = static::formatTraceHtml($traceText);
+            $actions = '<button type="button" class="btn btn-xs btn-outline-primary text-nowrap" data-bs-toggle="collapse" data-bs-target="#trace-' . $index . '"><i class="icon-info me-1"></i>' . $exceptionLabel . '</button>' . $actions;
+            $trace = '<tr class="lv-trace-row" data-level="' . e($level) . '">'
+                . '<td colspan="5" class="p-0 border-0">'
+                . '<div class="collapse la-console rounded-0 border-start-0 border-end-0 lv-trace-box" id="trace-' . $index . '">'
+                . '<div class="d-flex justify-content-end mb-2">'
+                . '<button type="button" class="btn btn-xs btn-outline-secondary lv-copy-btn" data-copy-text="' . e($traceText) . '"><i class="icon-copy me-1"></i>' . $copyLabel . '</button>'
+                . '</div>'
+                . '<div class="lv-trace-content">' . $formattedTrace . '</div>'
+                . '</div></td></tr>';
         }
 
         $escapedLevel = e($level);
@@ -398,62 +764,81 @@ class LogViewer extends Extension
         $escapedTime = e($time);
         $escapedInfo = e($info);
 
-        return <<<TPL
-<tr class="la-row-highlight">
-    <td><span class="badge bg-{$color}">{$escapedLevel}</span></td>
-    <td><strong>{$escapedEnv}</strong></td>
-    <td style="width:150px;">{$escapedTime}</td>
-    <td><code class="la-code" style="word-break: break-all;">{$escapedInfo}</code></td>
-    <td class="text-end pe-3">{$button}</td>
-</tr>
-{$trace}
-TPL;
+        return '<tr class="lv-entry-row la-row-highlight" data-level="' . $escapedLevel . '">'
+            . '<td class="ps-3"><span class="badge bg-' . $color . '">' . $escapedLevel . '</span></td>'
+            . '<td><strong>' . $escapedEnv . '</strong></td>'
+            . '<td class="la-tabular text-nowrap">' . $escapedTime . '</td>'
+            . '<td><code class="la-code lv-message">' . $escapedInfo . '</code></td>'
+            . '<td class="text-end pe-3"><div class="la-row-actions">' . $actions . '</div></td>'
+            . '</tr>'
+            . $trace;
     }
 
     /**
-     * Parse raw log text to array.
+     * Parse raw Laravel/Monolog text into structured entries (newest first).
      *
-     * @param $raw
+     * @param string $raw Raw log text.
      *
-     * @return array
+     * @return array<int, array{time: string, env: string, level: string, info: string, trace: string}>
      */
-    protected function parseLog($raw)
+    protected function parseLog(string $raw): array
     {
-        $logs = preg_split('/\[(\d{4}(?:-\d{2}){2} \d{2}(?::\d{2}){2})\] (\w+)\.(\w+):((?:(?!{"exception").)*)?/', trim($raw), -1, PREG_SPLIT_DELIM_CAPTURE | PREG_SPLIT_NO_EMPTY);
-
-        foreach ($logs as $index => $log) {
-            if (preg_match('/^\d{4}/', $log)) {
-                break;
-            } else {
-                unset($logs[$index]);
-            }
-        }
-
-        if (empty($logs)) {
+        $raw = trim($raw);
+        if ($raw === '') {
             return [];
         }
 
-        $parsed = [];
+        $pattern = '/^\[(\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}:\d{2}(?:\.\d+)?)\]\s+([\w\-.]+)\.([A-Za-z]+):\s*/m';
+        $matches = preg_split($pattern, $raw, -1, PREG_SPLIT_DELIM_CAPTURE);
+        if (!is_array($matches) || count($matches) < 5) {
+            return [];
+        }
 
-        foreach (array_chunk($logs, 5) as $log) {
+        // Discard any partial text before the first complete log header.
+        array_shift($matches);
+
+        $parsed = [];
+        foreach (array_chunk($matches, 4) as $chunk) {
+            if (count($chunk) < 4) {
+                continue;
+            }
+
+            $time = (string) $chunk[0];
+            $env = (string) $chunk[1];
+            $level = strtoupper((string) $chunk[2]);
+            $body = trim((string) $chunk[3]);
+
+            $info = $body;
+            $trace = '';
+
+            $exceptionPos = strpos($body, '{"exception"');
+            if ($exceptionPos !== false) {
+                $info = trim(substr($body, 0, $exceptionPos));
+                $trace = trim(substr($body, $exceptionPos));
+            } elseif (($newlinePos = strpos($body, "\n")) !== false) {
+                $info = trim(substr($body, 0, $newlinePos));
+                $trace = trim(substr($body, $newlinePos + 1));
+            }
+
             $parsed[] = [
-                'time'  => $log[0] ?? '',
-                'env'   => $log[1] ?? '',
-                'level' => $log[2] ?? '',
-                'info'  => $this->redactSensitive($log[3] ?? ''),
-                'trace' => $this->redactSensitive(trim($log[4] ?? '')),
+                'time'  => $time,
+                'env'   => $env,
+                'level' => $level,
+                'info'  => $this->redactSensitive($info),
+                'trace' => $this->redactSensitive($trace),
             ];
         }
 
-        unset($logs);
-
-        rsort($parsed);
-
-        return $parsed;
+        // Preserve exact chronological order within the same second while showing newest first.
+        return array_reverse($parsed);
     }
 
     /**
      * Mask sensitive credentials, tokens, and secrets in log lines.
+     *
+     * @param string $text Raw log message or trace.
+     *
+     * @return string
      */
     protected function redactSensitive(string $text): string
     {

@@ -30,6 +30,7 @@ trait BootExtension
             $router->get('logs/{file}/tail', 'LaveroAdmin\Admin\LogViewer\LogController@tail')->name('log-viewer-tail');
             $router->get('logs/{file}/download', 'LaveroAdmin\Admin\LogViewer\LogController@download')->name('log-viewer-download');
             $router->post('logs/{file}/clear', 'LaveroAdmin\Admin\LogViewer\LogController@clear')->name('log-viewer-clear');
+            $router->post('logs/{file}/delete', 'LaveroAdmin\Admin\LogViewer\LogController@delete')->name('log-viewer-delete');
         });
     }
 
