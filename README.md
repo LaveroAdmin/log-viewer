@@ -56,16 +56,6 @@ php artisan vendor:publish --tag=lavero-admin-log-viewer-lang
 
 See the [Log Viewer documentation](https://github.com/LaveroAdmin/docs/blob/main/extensions/log-viewer.md) for routes, safety notes, and usage details.
 
-## Publishing
-
-Publish extension resources safely for customization:
-
-```bash
-php artisan admin:publish log-viewer
-php artisan vendor:publish --tag=lavero-admin-log-viewer-views
-php artisan vendor:publish --tag=lavero-admin-log-viewer-lang
-```
-
 ## License
 
 The MIT License (MIT). See [LICENSE](LICENSE).

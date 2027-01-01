@@ -749,9 +749,9 @@ class LogViewer extends Extension
 
         if ($traceText !== '') {
             $formattedTrace = static::formatTraceHtml($traceText);
-            $actions = '<button type="button" class="btn btn-outline-primary lv-trace-toggle text-nowrap" data-bs-toggle="collapse" data-bs-target="#trace-' . $index . '"><i class="icon-code"></i><span>' . $exceptionLabel . '</span></button>' . $actions;
+            $actions = '<button type="button" class="btn btn-outline-primary lv-trace-toggle text-nowrap" data-bs-toggle="collapse" data-bs-target="#trace-' . $index . '" aria-expanded="false"><i class="icon-code"></i><span>' . $exceptionLabel . '</span></button>' . $actions;
             $trace = '<tr class="lv-trace-row" data-level="' . e($level) . '">'
-                . '<td colspan="5" class="p-0 border-0">'
+                . '<td colspan="5" class="p-0 border-0 lv-cell-trace">'
                 . '<div class="collapse la-console lv-trace-box" id="trace-' . $index . '">'
                 . '<div class="lv-trace-header">'
                 . '<span class="lv-trace-title"><i class="icon-code"></i>' . $stacktraceLabel . '</span>'
@@ -767,11 +767,11 @@ class LogViewer extends Extension
         $escapedInfo = e($info);
 
         return '<tr class="lv-entry-row la-row-highlight" data-level="' . $escapedLevel . '">'
-            . '<td class="ps-3"><span class="badge bg-' . $color . '">' . $escapedLevel . '</span></td>'
-            . '<td><strong>' . $escapedEnv . '</strong></td>'
-            . '<td class="la-tabular text-nowrap">' . $escapedTime . '</td>'
-            . '<td><code class="la-code lv-message">' . $escapedInfo . '</code></td>'
-            . '<td class="text-end pe-3"><div class="la-row-actions">' . $actions . '</div></td>'
+            . '<td class="ps-3 lv-cell-level"><span class="badge bg-' . $color . '">' . $escapedLevel . '</span></td>'
+            . '<td class="lv-cell-env"><strong>' . $escapedEnv . '</strong></td>'
+            . '<td class="la-tabular text-nowrap lv-cell-time">' . $escapedTime . '</td>'
+            . '<td class="lv-cell-message"><code class="la-code lv-message">' . $escapedInfo . '</code></td>'
+            . '<td class="text-end pe-3 lv-cell-actions"><div class="la-row-actions">' . $actions . '</div></td>'
             . '</tr>'
             . $trace;
     }
