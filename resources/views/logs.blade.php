@@ -22,12 +22,86 @@
         border-radius: 0;
         border-left: 0;
         border-right: 0;
+        border-top: 0;
         border-bottom: 1px solid var(--la-console-border, var(--border-color));
+        padding: 0;
+        white-space: normal;
+        max-height: none;
+        overflow: hidden;
+    }
+
+    .lv-root .lv-trace-header {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+        padding: 8px 14px;
+        background: rgba(255, 255, 255, 0.04);
+        border-bottom: 1px solid rgba(148, 163, 184, 0.18);
+        font-family: var(--la-font-sans, inherit);
+        font-size: 0.78rem;
+        color: #94a3b8;
+    }
+
+    .lv-root .lv-trace-title {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        font-weight: 600;
+        color: #cbd5e1;
+    }
+
+    .lv-root .lv-trace-copy-btn {
+        appearance: none;
+        display: inline-flex;
+        align-items: center;
+        gap: 5px;
+        height: 26px;
+        padding: 0 10px;
+        border-radius: var(--la-radius-sm, 6px);
+        border: 1px solid rgba(148, 163, 184, 0.3);
+        background: rgba(15, 23, 42, 0.7);
+        color: #cbd5e1;
+        font-family: var(--la-font-sans, inherit);
+        font-size: 0.76rem;
+        font-weight: 500;
+        line-height: 1;
+        white-space: nowrap;
+        width: auto;
+        flex: 0 0 auto;
+        cursor: pointer;
+        transition: background-color 0.14s ease, border-color 0.14s ease, color 0.14s ease;
+    }
+
+    .lv-root .lv-trace-copy-btn:hover {
+        background: rgba(30, 41, 59, 0.95);
+        border-color: rgba(190, 242, 100, 0.6);
+        color: #f8fafc;
+    }
+
+    .lv-root .lv-trace-copy-btn.is-copied {
+        border-color: #10b981;
+        color: #6ee7b7;
+        background: rgba(16, 185, 129, 0.14);
     }
 
     .lv-root .lv-trace-content {
+        padding: 12px 16px;
+        max-height: 420px;
+        overflow: auto;
         white-space: pre-wrap;
         word-break: break-word;
+        line-height: 1.55;
+    }
+
+    .lv-root .lv-trace-toggle {
+        height: 32px;
+        display: inline-flex;
+        align-items: center;
+        gap: 5px;
+        padding: 0 10px;
+        font-size: 0.78rem;
+        line-height: 1;
     }
 
     .lv-root .lv-frame-vendor {
@@ -325,10 +399,10 @@
                                                 <div class="la-row-actions">
                                                     @if($hasTrace)
                                                         <button type="button"
-                                                                class="btn btn-xs btn-outline-primary text-nowrap"
+                                                                class="btn btn-outline-primary lv-trace-toggle text-nowrap"
                                                                 data-bs-toggle="collapse"
                                                                 data-bs-target="#trace-{{ $index }}">
-                                                            <i class="icon-info me-1"></i>{{ trans('lavero-admin-logs::log-viewer.exception') }}
+                                                            <i class="icon-code"></i><span>{{ trans('lavero-admin-logs::log-viewer.exception') }}</span>
                                                         </button>
                                                     @endif
                                                     <button type="button"
@@ -344,11 +418,14 @@
                                             <tr class="lv-trace-row" data-level="{{ $lvl }}">
                                                 <td colspan="5" class="p-0 border-0">
                                                     <div class="collapse la-console lv-trace-box" id="trace-{{ $index }}">
-                                                        <div class="d-flex justify-content-end mb-2">
+                                                        <div class="lv-trace-header">
+                                                            <span class="lv-trace-title">
+                                                                <i class="icon-code"></i>{{ trans('lavero-admin-logs::log-viewer.stacktrace') }}
+                                                            </span>
                                                             <button type="button"
-                                                                    class="btn btn-xs btn-outline-secondary lv-copy-btn"
+                                                                    class="lv-trace-copy-btn lv-copy-btn"
                                                                     data-copy-text="{{ $log['trace'] }}">
-                                                                <i class="icon-copy me-1"></i>{{ trans('lavero-admin-logs::log-viewer.copy') }}
+                                                                <i class="icon-copy"></i><span>{{ trans('lavero-admin-logs::log-viewer.copy') }}</span>
                                                             </button>
                                                         </div>
                                                         <div class="lv-trace-content">{!! \LaveroAdmin\Admin\LogViewer\LogViewer::formatTraceHtml($log['trace']) !!}</div>
@@ -685,13 +762,13 @@
                     copyBtn.setAttribute('title', currentCopied);
                     var icon = copyBtn.querySelector('i');
                     if (icon) {
-                        icon.className = 'icon-check' + (copyBtn.textContent.trim() ? ' me-1' : '');
+                        icon.className = 'icon-check';
                     }
                     setTimeout(function () {
                         copyBtn.classList.remove('is-copied');
                         copyBtn.setAttribute('title', prevTitle);
                         if (icon) {
-                            icon.className = 'icon-copy' + (copyBtn.textContent.trim() ? ' me-1' : '');
+                            icon.className = 'icon-copy';
                         }
                     }, 1200);
                 };

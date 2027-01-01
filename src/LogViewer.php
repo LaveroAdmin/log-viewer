@@ -741,6 +741,7 @@ class LogViewer extends Extension
         $index = 'tail-' . bin2hex(random_bytes(4));
 
         $exceptionLabel = e(trans('lavero-admin-logs::log-viewer.exception'));
+        $stacktraceLabel = e(trans('lavero-admin-logs::log-viewer.stacktrace'));
         $copyLabel = e(trans('lavero-admin-logs::log-viewer.copy'));
 
         $actions = '<button type="button" class="la-row-btn lv-copy-btn" data-copy-text="' . e($info) . '" title="' . $copyLabel . '"><i class="icon-copy"></i></button>';
@@ -748,12 +749,13 @@ class LogViewer extends Extension
 
         if ($traceText !== '') {
             $formattedTrace = static::formatTraceHtml($traceText);
-            $actions = '<button type="button" class="btn btn-xs btn-outline-primary text-nowrap" data-bs-toggle="collapse" data-bs-target="#trace-' . $index . '"><i class="icon-info me-1"></i>' . $exceptionLabel . '</button>' . $actions;
+            $actions = '<button type="button" class="btn btn-outline-primary lv-trace-toggle text-nowrap" data-bs-toggle="collapse" data-bs-target="#trace-' . $index . '"><i class="icon-code"></i><span>' . $exceptionLabel . '</span></button>' . $actions;
             $trace = '<tr class="lv-trace-row" data-level="' . e($level) . '">'
                 . '<td colspan="5" class="p-0 border-0">'
-                . '<div class="collapse la-console rounded-0 border-start-0 border-end-0 lv-trace-box" id="trace-' . $index . '">'
-                . '<div class="d-flex justify-content-end mb-2">'
-                . '<button type="button" class="btn btn-xs btn-outline-secondary lv-copy-btn" data-copy-text="' . e($traceText) . '"><i class="icon-copy me-1"></i>' . $copyLabel . '</button>'
+                . '<div class="collapse la-console lv-trace-box" id="trace-' . $index . '">'
+                . '<div class="lv-trace-header">'
+                . '<span class="lv-trace-title"><i class="icon-code"></i>' . $stacktraceLabel . '</span>'
+                . '<button type="button" class="lv-trace-copy-btn lv-copy-btn" data-copy-text="' . e($traceText) . '"><i class="icon-copy"></i><span>' . $copyLabel . '</span></button>'
                 . '</div>'
                 . '<div class="lv-trace-content">' . $formattedTrace . '</div>'
                 . '</div></td></tr>';
@@ -811,8 +813,9 @@ class LogViewer extends Extension
             $info = $body;
             $trace = '';
 
-            $exceptionPos = strpos($body, '{"exception"');
-            if ($exceptionPos !== false) {
+            $exceptionMatch = null;
+            if (preg_match('/\{[^{}\n]*"exception"\s*:/', $body, $exceptionMatch, PREG_OFFSET_CAPTURE)) {
+                $exceptionPos = (int) $exceptionMatch[0][1];
                 $info = trim(substr($body, 0, $exceptionPos));
                 $trace = trim(substr($body, $exceptionPos));
             } elseif (($newlinePos = strpos($body, "\n")) !== false) {
