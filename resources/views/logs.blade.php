@@ -6,6 +6,18 @@
         word-break: break-word;
     }
 
+    .lv-root #lv-table > thead > tr:first-child > th:first-child {
+        border-top-left-radius: calc(var(--la-radius-lg, 10px) - 1px);
+    }
+
+    .lv-root #lv-table > thead > tr:first-child > th:last-child {
+        border-top-right-radius: calc(var(--la-radius-lg, 10px) - 1px);
+    }
+
+    .lv-root #lv-table > thead > tr:first-child > th {
+        border-top: 0;
+    }
+
     .lv-root .lv-trace-box {
         border-radius: 0;
         border-left: 0;
@@ -215,7 +227,7 @@
 
                     <div class="la-toolbar-group lv-toolbar-actions">
                         <button type="button" class="btn btn-outline-secondary btn-sm log-refresh" title="{{ trans('lavero-admin-logs::log-viewer.refresh') }}">
-                            <i class="icon-refresh"></i>
+                            <i class="icon-sync-alt"></i>
                         </button>
 
                         @if($hasFile)
@@ -365,14 +377,14 @@
                             <div>
                                 @if($prevUrl)
                                     <a href="{{ $prevUrl }}" class="btn btn-outline-secondary btn-sm">
-                                        <i class="icon-chevron-left me-1"></i>{{ trans('lavero-admin-logs::log-viewer.prev') }}
+                                        <i class="icon-chevron-left me-1"></i>{{ trans('lavero-admin-logs::log-viewer.next') }}
                                     </a>
                                 @endif
                             </div>
                             <div>
                                 @if($nextUrl)
                                     <a href="{{ $nextUrl }}" class="btn btn-outline-secondary btn-sm">
-                                        {{ trans('lavero-admin-logs::log-viewer.next') }}<i class="icon-chevron-right ms-1"></i>
+                                        {{ trans('lavero-admin-logs::log-viewer.prev') }}<i class="icon-chevron-right ms-1"></i>
                                     </a>
                                 @endif
                             </div>
