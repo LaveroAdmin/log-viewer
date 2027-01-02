@@ -37,6 +37,8 @@ return [
     'next'             => 'Newer',
     'copy'             => 'Copy',
     'copied'           => 'Copied',
+    'copy_failed'      => 'Failed to copy to clipboard.',
+    'tail_error'       => 'Live tail stopped due to an error.',
     'empty_files'      => 'No log files found',
     'empty_files_desc' => 'The storage/logs directory does not contain any .log files yet.',
     'empty_logs'       => 'No log entries',

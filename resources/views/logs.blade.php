@@ -704,6 +704,9 @@
      data-filter-query="{{ $searchQuery }}"
      data-label-copied="{{ trans('lavero-admin-logs::log-viewer.copied') }}"
      data-label-copy="{{ trans('lavero-admin-logs::log-viewer.copy') }}"
+     data-label-copy-failed="{{ trans('lavero-admin-logs::log-viewer.copy_failed') }}"
+     data-label-not-found="{{ trans('lavero-admin-logs::log-viewer.not_found') }}"
+     data-label-tail-error="{{ trans('lavero-admin-logs::log-viewer.tail_error') }}"
      data-label-live-on="{{ trans('lavero-admin-logs::log-viewer.live_on') }}"
      data-label-live-off="{{ trans('lavero-admin-logs::log-viewer.live_off') }}">
 
@@ -778,7 +781,10 @@
                             <form action="{{ route('log-viewer-clear', ['file' => $fileParam]) }}"
                                   method="POST"
                                   class="d-inline"
-                                  data-lv-confirm="{{ trans('lavero-admin-logs::log-viewer.clear_confirm') }}">
+                                  data-lv-confirm="{{ trans('lavero-admin-logs::log-viewer.clear_confirm') }}"
+                                  data-lv-confirm-text="{{ $fileName }}"
+                                  data-lv-confirm-btn="{{ trans('lavero-admin-logs::log-viewer.clear') }}"
+                                  data-lv-cancel-btn="{{ admin_trans('admin.cancel') }}">
                                 @csrf
                                 <button type="submit"
                                         class="btn btn-outline-warning btn-sm"
@@ -790,7 +796,10 @@
                             <form action="{{ route('log-viewer-delete', ['file' => $fileParam]) }}"
                                   method="POST"
                                   class="d-inline"
-                                  data-lv-confirm="{{ trans('lavero-admin-logs::log-viewer.delete_confirm') }}">
+                                  data-lv-confirm="{{ trans('lavero-admin-logs::log-viewer.delete_confirm') }}"
+                                  data-lv-confirm-text="{{ $fileName }}"
+                                  data-lv-confirm-btn="{{ trans('lavero-admin-logs::log-viewer.delete') }}"
+                                  data-lv-cancel-btn="{{ admin_trans('admin.cancel') }}">
                                 @csrf
                                 <button type="submit"
                                         class="btn btn-outline-danger btn-sm"
@@ -1018,8 +1027,67 @@
         var activeQuery = (root.getAttribute('data-filter-query') || '').toLowerCase().trim();
         var labelCopied = root.getAttribute('data-label-copied') || 'Copied';
         var labelCopy = root.getAttribute('data-label-copy') || 'Copy';
+        var labelNotFound = root.getAttribute('data-label-not-found') || 'Log file not found.';
+        var labelTailError = root.getAttribute('data-label-tail-error') || 'Live tail stopped due to an error.';
         var labelLiveOn = root.getAttribute('data-label-live-on') || 'Pause live tail';
         var labelLiveOff = root.getAttribute('data-label-live-off') || 'Start live tail';
+
+        function lvNotify(type, message) {
+            if (!message) {
+                return;
+            }
+            if (window.admin && admin.toastr && typeof admin.toastr[type] === 'function') {
+                admin.toastr[type](message);
+                return;
+            }
+            var icon = type === 'error' ? 'error' : (type === 'warning' ? 'warning' : 'info');
+            if (window.admin && typeof window.admin.alert === 'function') {
+                window.admin.alert(message, '', icon);
+                return;
+            }
+            if (window.Swal && typeof window.Swal.fire === 'function') {
+                window.Swal.fire({
+                    text: message,
+                    icon: icon,
+                    confirmButtonColor: '#12161f',
+                    confirmButtonText: (typeof __ === 'function' && __('confirm')) ? __('confirm') : 'OK'
+                });
+            }
+        }
+
+        function lvConfirm(options, onConfirmed) {
+            var title = options.title || '';
+            var text = options.text || '';
+            var confirmText = options.confirmText || ((typeof __ === 'function' && __('confirm')) ? __('confirm') : 'OK');
+            var cancelText = options.cancelText || ((typeof __ === 'function' && __('cancel')) ? __('cancel') : 'Cancel');
+
+            if (window.Swal && typeof window.Swal.fire === 'function') {
+                window.Swal.fire({
+                    title: title,
+                    text: text,
+                    icon: options.icon || 'warning',
+                    showCancelButton: true,
+                    confirmButtonColor: options.confirmColor || '#dc3545',
+                    cancelButtonColor: '#6c757d',
+                    confirmButtonText: confirmText,
+                    cancelButtonText: cancelText
+                }).then(function (result) {
+                    if (result && (result.isConfirmed || result.value)) {
+                        onConfirmed();
+                    }
+                });
+                return;
+            }
+
+            if (window.admin && typeof window.admin.confirm === 'function') {
+                window.admin.confirm(text || title, text ? title : '', onConfirmed);
+                return;
+            }
+
+            if (window.confirm(text ? (title + '\n' + text) : title)) {
+                onConfirmed();
+            }
+        }
 
         var liveActive = false;
         var isFetching = false;
@@ -1074,12 +1142,25 @@
                 credentials: 'same-origin'
             })
                 .then(function (res) {
+                    if (res.status === 404) {
+                        stopLive();
+                        lvNotify('error', labelNotFound);
+                        return null;
+                    }
+                    if (res.status === 401 || res.status === 403 || res.status === 419) {
+                        stopLive();
+                        lvNotify('error', labelTailError);
+                        return null;
+                    }
                     if (!res.ok) {
                         throw new Error('HTTP ' + res.status);
                     }
                     return res.json();
                 })
                 .then(function (payload) {
+                    if (!payload) {
+                        return;
+                    }
                     if (!liveActive || !document.getElementById('lv-root')) {
                         stopLive();
                         return;
@@ -1228,6 +1309,7 @@
                 var currentRoot = document.getElementById('lv-root');
                 var currentCopied = (currentRoot && currentRoot.getAttribute('data-label-copied')) || 'Copied';
                 var currentCopy = (currentRoot && currentRoot.getAttribute('data-label-copy')) || 'Copy';
+                var currentCopyFailed = (currentRoot && currentRoot.getAttribute('data-label-copy-failed')) || 'Failed to copy to clipboard.';
 
                 var onSuccess = function () {
                     var prevTitle = copyBtn.getAttribute('title') || currentCopy;
@@ -1237,6 +1319,7 @@
                     if (icon) {
                         icon.className = 'icon-check';
                     }
+                    lvNotify('success', currentCopied);
                     setTimeout(function () {
                         copyBtn.classList.remove('is-copied');
                         copyBtn.setAttribute('title', prevTitle);
@@ -1246,8 +1329,12 @@
                     }, 1200);
                 };
 
+                var onError = function () {
+                    lvNotify('error', currentCopyFailed);
+                };
+
                 if (navigator.clipboard && navigator.clipboard.writeText) {
-                    navigator.clipboard.writeText(text).then(onSuccess).catch(function () {});
+                    navigator.clipboard.writeText(text).then(onSuccess).catch(onError);
                 } else {
                     var ta = document.createElement('textarea');
                     ta.value = text;
@@ -1256,9 +1343,15 @@
                     document.body.appendChild(ta);
                     ta.select();
                     try {
-                        document.execCommand('copy');
-                        onSuccess();
-                    } catch (e) {}
+                        var copied = document.execCommand('copy');
+                        if (copied) {
+                            onSuccess();
+                        } else {
+                            onError();
+                        }
+                    } catch (e) {
+                        onError();
+                    }
                     document.body.removeChild(ta);
                 }
             });
@@ -1268,10 +1361,33 @@
                 if (!form || !form.hasAttribute || !form.hasAttribute('data-lv-confirm')) {
                     return;
                 }
-                var message = form.getAttribute('data-lv-confirm') || '';
-                if (message && !window.confirm(message)) {
-                    event.preventDefault();
+                if (form.dataset.lvConfirmed === '1') {
+                    delete form.dataset.lvConfirmed;
+                    return;
                 }
+                var title = form.getAttribute('data-lv-confirm') || '';
+                if (!title) {
+                    return;
+                }
+                event.preventDefault();
+                lvConfirm({
+                    title: title,
+                    text: form.getAttribute('data-lv-confirm-text') || '',
+                    confirmText: form.getAttribute('data-lv-confirm-btn') || '',
+                    cancelText: form.getAttribute('data-lv-cancel-btn') || '',
+                    icon: form.getAttribute('data-lv-confirm-icon') || 'warning',
+                    confirmColor: form.getAttribute('data-lv-confirm-color') || '#dc3545'
+                }, function () {
+                    if (window._lvPollTimer) {
+                        clearInterval(window._lvPollTimer);
+                        window._lvPollTimer = null;
+                    }
+                    form.querySelectorAll('button[type="submit"], input[type="submit"]').forEach(function (btn) {
+                        btn.disabled = true;
+                    });
+                    form.dataset.lvConfirmed = '1';
+                    HTMLFormElement.prototype.submit.call(form);
+                });
             });
 
             var cleanupLive = function () {
